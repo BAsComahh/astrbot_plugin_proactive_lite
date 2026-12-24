@@ -1,4 +1,4 @@
-"""说到哪儿了 · 已授权的 QQ 好友私聊，近期跟进与独立开场。"""
+"""主动陪伴清凉版 · 已授权的 QQ 好友私聊，近期跟进与独立开场。"""
 
 import asyncio
 import base64
@@ -224,7 +224,7 @@ class ProactiveLite(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("plite")
     async def plite(self, event: AstrMessageEvent, action: str = "status"):
-        """说到哪儿了，管理员在 QQ 好友私聊使用 on / off / status / laya。"""
+        """主动陪伴清凉版，管理员在 QQ 好友私聊使用 on / off / status / laya。"""
         if self.closed or not event.is_admin():
             return
         if not friend(event):
@@ -265,7 +265,7 @@ class ProactiveLite(Star):
         row = self.store.get(umo)
         auth = "已授权" if row and row["authorized"] else "未授权"
         if not cfg:
-            return f"说到哪儿了 · {auth} · 配置或时区无效，已暂停"
+            return f"主动陪伴清凉版 · {auth} · 配置或时区无效，已暂停"
         now = self.now()
         usage, total = self.store.usage(umo, cfg.local(now).date().isoformat())
         mode = "预演（仍消耗模型额度）" if cfg.dry_run else "实际派发"
@@ -351,7 +351,7 @@ class ProactiveLite(Star):
             if row and row["authorized"] and umo in self.last_decision:
                 laya += f"\n上次判断 · {self.last_decision[umo]}"
         return (
-            f"说到哪儿了 · {auth} · 总闸{'开' if cfg.enabled else '关'} · {mode}\n"
+            f"主动陪伴清凉版 · {auth} · 总闸{'开' if cfg.enabled else '关'} · {mode}\n"
             f"{reason}\n今日失败 {usage['failures']}/{cfg.daily_failures}，"
             f"派发 {usage['sends']}/{cfg.daily_sends}，全局调用 {total}/{cfg.global_daily_calls}\n"
             f"本聊天已报告 {usage['tokens']} tokens（{usage['reports']}/{usage['calls']} 次）"

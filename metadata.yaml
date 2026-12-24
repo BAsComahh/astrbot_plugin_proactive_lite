@@ -1,8 +1,8 @@
 name: astrbot_plugin_proactive_lite
-display_name: 说到哪儿了
+display_name: 主动陪伴清凉版
 short_desc: 能接住刚才的话，也会在安静的日子里主动问声好
 desc: 仅在管理员授权的 QQ 官方好友私聊中跟进近期话题或独立开场。错过时段可换话题，优先常聊时间。五类开场、二十种灵感，连续未回逐步降频、到限暂停。按私聊限制联系和失败次数，支持事件回顾、免打扰、Laya 和可选复核。
-version: "0.8.0"
+version: "0.8.1"
 author: BAsComahh
 repo: https://github.com/BAsComahh/astrbot_plugin_proactive_lite
 support_platforms: [qq_official]
