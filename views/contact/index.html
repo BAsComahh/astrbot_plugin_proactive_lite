@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>主动联系 · 说到哪儿了</title>
+<link rel="stylesheet" href="panel.css">
+<script src="/api/plugin/page/bridge-sdk.js"></script>
+<script defer src="panel.js"></script>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="14" fill="currentColor"/><path d="M10 21a12 11 0 1 1 6 10l-6 2 2-6a11 11 0 0 1-2-6Z" fill="white"/><path d="M22 14v8l5 3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><div><h1>主动联系</h1><small>说到哪儿了</small></div></div>
+<div class="row"><span id="stamp"></span><button id="refresh">刷新</button></div>
+</header>
+<nav aria-label="主动联系"><button data-page="home" aria-pressed="true">运行概览</button><button data-page="logs">决策日志</button><button data-page="topics">开场话题</button><button data-page="config">联系设置</button></nav>
+<p id="error" role="alert" hidden></p>
+<p id="statusError" role="alert" hidden></p>
+<section id="home">
+<div class="row between wrap"><div id="health">正在读取插件状态…</div><select id="peer" aria-label="选择授权私聊" hidden></select></div>
+<article id="empty" hidden></article>
+<div class="split" id="selected" hidden>
+  <article class="lead">
+    <div id="schedule"></div>
+    <div class="rule">
+      <div class="row between wrap">
+        <h3>当前私聊</h3>
+        <div class="row wrap">
+          <button id="inspect">检查输入</button>
+          <button id="prepare" aria-haspopup="dialog">实发测试</button>
+        </div>
+      </div>
+      <small id="actionHint"></small>
+      <div id="results">
+        <div id="inspection" role="status"></div>
+        <div id="probeResult" role="status"></div>
+      </div>
+    </div>
+  </article>
+  <article id="quota"></article>
+</div>
+<div id="previous"></div>
+<div id="overview"></div>
+</section>
+<dialog id="confirmation" aria-labelledby="confirmTitle" aria-describedby="serverMessage consequences">
+  <h2 id="confirmTitle">确认实发测试</h2>
+  <strong id="confirmPeer"></strong>
+  <p id="serverMessage"></p>
+  <p id="consequences">只检查这位好友已到期的候选，照常遵守授权、免打扰、冷却、额度和其他检查。模型调用会计费并占用额度，通过检查后可能向好友真实发送消息。</p>
+  <div class="row wrap">
+    <button id="cancel" autofocus>取消</button>
+    <button id="probe" class="primary">确认实发测试</button>
+  </div>
+</dialog>
+<section id="logs" hidden>
+<div class="row between wrap"><div class="switcher" role="group" aria-label="日志视图"><button id="byEvent" aria-pressed="true">事件</button><button id="byStep" aria-pressed="false">详细</button></div><div class="row wrap">
+<select id="who" aria-label="筛选私聊"></select>
+<select id="outcome" aria-label="筛选结果"><option value="">全部结果</option><option>已派发</option><option>未发出</option><option>已跳过</option><option>等待中</option><option>处理中</option><option>结果未知</option><option>写回异常</option></select>
+<select hidden id="phase" aria-label="筛选阶段"><option value="">全部阶段</option><option value="plan|ready|opening|watch">联系时机</option><option value="decide|laya|draft|review|retry">判断与起草</option><option value="dispatch|result">派发</option><option value="done|error">结束与异常</option><option value="system|consent">运行与授权</option></select>
+<input id="query" type="search" placeholder="搜索原因或话题" aria-label="搜索日志"></div></div>
+<p id="lognote"></p><article id="events"></article><button id="more" hidden>显示更多</button>
+</section>
+<form id="settings" hidden>
+<div class="row between wrap sticky"><h2 id="setTitle">联系设置</h2><div class="row wrap"><span id="saveNote" role="status"></span><button type="button" id="reload">重新读取</button><button class="primary" id="save" disabled>保存设置</button></div></div>
+<section id="config" hidden>
+<p>对所有已授权私聊生效。私聊授权仍需管理员在 QQ 好友私聊中发送 /plite on 或 /plite off。</p>
+<article id="rhythm" hidden>
+  <div class="row between wrap">
+    <h2>联系节奏</h2>
+    <div class="row wrap">
+      <button type="button" id="undo" disabled>撤销预设</button>
+      <button type="button" id="restore" disabled>恢复已保存的四项</button>
+    </div>
+  </div>
+  <p>选择预设只暂存下方四项，点击「保存设置」后生效。每日上限是每位好友最多可联系的次数，不保证每天发满。</p>
+  <div id="presets" role="group" aria-label="联系节奏预设"></div>
+  <div id="paceFields"></div>
+  <div class="effect" aria-live="polite">
+    <div class="warn" id="paceWarning"></div>
+    <div id="paceEffect"></div>
+    <small id="paceBase"></small>
+    <ul id="pacing"></ul>
+  </div>
+</article>
+<div id="fields"></div>
+</section>
+<section id="topics" hidden><article id="openingControls"></article>
+<article id="directions"><div class="row between"><h2>开场方向</h2><span id="topicCount"></span></div>
+<p>只影响独立开场。权重越高，合适的时段内越容易选中。刚用过的方向会暂时降权。</p>
+<div id="weights"></div>
+<small id="topicSummary"></small>
+</article></section>
+</form>
+</main>
+</body></html>

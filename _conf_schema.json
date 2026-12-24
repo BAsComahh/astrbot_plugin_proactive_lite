@@ -1,0 +1,257 @@
+{
+  "enabled": {
+    "description": "启用主动跟进",
+    "type": "bool",
+    "default": false,
+    "hint": "还需管理员在目标好友私聊执行 /plite on 授权。关闭会清除待处理机会。"
+  },
+  "dry_run": {
+    "description": "兼容旧版演练模式",
+    "type": "bool",
+    "default": false,
+    "hint": "仅保留给旧配置和离线测试。",
+    "invisible": true
+  },
+  "timezone": {
+    "description": "时区",
+    "type": "string",
+    "default": "Asia/Shanghai",
+    "hint": "填写 IANA 时区，如 Asia/Shanghai 或 Europe/London。用于免打扰和每日额度。"
+  },
+  "quiet_start": {
+    "description": "免打扰开始小时",
+    "type": "int",
+    "default": 23,
+    "hint": "0–23，含开始小时。"
+  },
+  "quiet_end": {
+    "description": "免打扰结束小时",
+    "type": "int",
+    "default": 7,
+    "hint": "0–23，不含结束小时。可跨午夜。与开始相同表示不设免打扰。"
+  },
+  "idle_minutes": {
+    "description": "沉默时间（分钟）",
+    "type": "int",
+    "default": 15,
+    "hint": "所有跟进的最短等待，至少 1 分钟。若用户说还要等半小时，至少等到那段时间过去。"
+  },
+  "share_delay_minutes": {
+    "description": "普通分享后等待（分钟）",
+    "type": "int",
+    "default": 45,
+    "hint": "没有明确进度可跟进时，晚一点再聊。设为 0 时只遵循沉默时间和其他限制。"
+  },
+  "followup_window_minutes": {
+    "description": "错过时机后最多再等（分钟）",
+    "type": "int",
+    "default": 90,
+    "hint": "从本来可以跟进的时间起算。免打扰、冷却或离线拖得太久就放下话题，避免早上补发昨晚的追问。至少 1 分钟。"
+  },
+  "cooldown_minutes": {
+    "description": "最短派发间隔（分钟）",
+    "type": "int",
+    "default": 60,
+    "hint": "同一私聊的两次派发至少相隔的时间，最小 1。"
+  },
+  "topic_hours": {
+    "description": "话题有效期（小时）",
+    "type": "int",
+    "default": 12,
+    "hint": "自收到用户消息起计算，最小 1。"
+  },
+  "openers_enabled": {
+    "description": "没有近期对话也主动开场",
+    "type": "bool",
+    "default": false,
+    "hint": "没有待跟进的话题时，可以按当地时段主动打招呼。你回过话且有剩余额度，当天可以再开场。"
+  },
+  "opener_idle_hours": {
+    "description": "独立开场前至少安静几小时",
+    "type": "int",
+    "default": 6,
+    "hint": "从授权或最近聊天起算。1–168 小时，还会遵守免打扰、未回冷却与每日额度。"
+  },
+  "unanswered_slowdown_start": {
+    "description": "第几次未回复开始延长冷却",
+    "type": "int",
+    "default": 1,
+    "hint": "1–10。每多一次未回，最短间隔增长基准的 35%。基准取一天、开场等待和派发间隔中最长的。"
+  },
+  "unanswered_max_interval_multiplier": {
+    "description": "连续未回的最大间隔倍数",
+    "type": "float",
+    "default": 2.2,
+    "hint": "调到 1 表示不再增长，连续未回上限仍有效。",
+    "slider": {
+      "min": 1,
+      "max": 8,
+      "step": 0.1
+    }
+  },
+  "unanswered_pause_after": {
+    "description": "连续几次未回就停止主动",
+    "type": "int",
+    "default": 3,
+    "hint": "1–50。收到新的普通聊天后清零，查询和命令不算回复。"
+  },
+  "affection_enabled": {
+    "description": "独立开场 · 想念与亲近",
+    "type": "bool",
+    "default": true,
+    "hint": "下午或晚间，表达惦记，不催回复。只控制新开场，不改变近期对话跟进。"
+  },
+  "affection_weight": {
+    "description": "想念与亲近 · 权重",
+    "type": "float",
+    "default": 1.0,
+    "hint": "按相对权重抽选，上一次用过的方向本次权重降至四分之一。",
+    "slider": {
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
+    }
+  },
+  "daily_enabled": {
+    "description": "独立开场 · 日常分享",
+    "type": "bool",
+    "default": true,
+    "hint": "白天或晚间，聊个日常小想法，不虚构经历。只控制新开场，不改变近期对话跟进。"
+  },
+  "daily_weight": {
+    "description": "日常分享 · 权重",
+    "type": "float",
+    "default": 1.0,
+    "hint": "按相对权重抽选，上一次用过的方向本次权重降至四分之一。",
+    "slider": {
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
+    }
+  },
+  "greeting_enabled": {
+    "description": "独立开场 · 早晚问候",
+    "type": "bool",
+    "default": true,
+    "hint": "当地 07–10 点或 20–23 点。只控制新开场，不改变近期对话跟进。"
+  },
+  "greeting_weight": {
+    "description": "早晚问候 · 权重",
+    "type": "float",
+    "default": 1.0,
+    "hint": "按相对权重抽选，上一次用过的方向本次权重降至四分之一。",
+    "slider": {
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
+    }
+  },
+  "meal_enabled": {
+    "description": "独立开场 · 饭点关心",
+    "type": "bool",
+    "default": true,
+    "hint": "当地 11–14 点或 17–20 点，午餐、晚餐择一。只控制新开场，不改变近期对话跟进。"
+  },
+  "meal_weight": {
+    "description": "饭点关心 · 权重",
+    "type": "float",
+    "default": 1.0,
+    "hint": "按相对权重抽选，上一次用过的方向本次权重降至四分之一。",
+    "slider": {
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
+    }
+  },
+  "playful_enabled": {
+    "description": "独立开场 · 轻松互动",
+    "type": "bool",
+    "default": true,
+    "hint": "白天或晚间，发个二选一、脑洞或玩笑。只控制新开场，不改变近期对话跟进。"
+  },
+  "playful_weight": {
+    "description": "轻松互动 · 权重",
+    "type": "float",
+    "default": 1.0,
+    "hint": "按相对权重抽选，上一次用过的方向本次权重降至四分之一。",
+    "slider": {
+      "min": 0.1,
+      "max": 5,
+      "step": 0.1
+    }
+  },
+  "daily_failures": {
+    "type": "int",
+    "description": "每日失败上限 · 每个私聊",
+    "default": 2,
+    "hint": "起草后没能发出，记一次失败。跳过、复核拒绝或明确没有匹配平台也算。到上限当天暂停，0 表示停用。"
+  },
+  "daily_sends": {
+    "description": "每日联系上限 · 每个私聊",
+    "type": "int",
+    "default": 1,
+    "hint": "一次起草到派发只算一次联系，失败另计。派发结果未知时按已发处理，不重发。0 表示停用。"
+  },
+  "global_daily_calls": {
+    "description": "每日模型调用兜底上限",
+    "type": "int",
+    "default": 20,
+    "hint": "仅限本插件全部私聊。起草、复核、重试分别占一次，本地判断不计。0 表示停用。"
+  },
+  "laya_enabled": {
+    "description": "本地 Laya 辅助决策（可选）",
+    "type": "bool",
+    "default": false,
+    "hint": "跟进到点才启动本地 CPU 子进程，给出安静或表达建议，结束即退出。需另装约 2 GiB 环境，本机峰值工作集约 2 GiB。独立开场不依赖它。"
+  },
+  "laya_quiet_threshold": {
+    "description": "Laya 建议安静的生效阈值（%）",
+    "type": "int",
+    "default": 85,
+    "hint": "50–100。达到阈值后安静，等下一次正常聊天。明确拒绝、忙碌和免打扰规则独立生效。"
+  },
+  "style_note": {
+    "description": "主动表达偏好（可选）",
+    "type": "text",
+    "default": "",
+    "hint": "最多 300 字，例如「偶尔分享个小发现，少问我在干嘛」。仅供主动起草参考，占用内容预算。"
+  },
+  "memory_enabled": {
+    "description": "读取 LivingMemory（可选）",
+    "type": "bool",
+    "default": false,
+    "hint": "仅近期跟进。需在插件数据目录的 memory_grants.json 为每位好友配置指定会话只读授权。最多 4 条、共 300 字，仅交给起草模型。"
+  },
+  "custom_persona": {
+    "description": "主动消息专用人格（可选）",
+    "type": "text",
+    "default": "",
+    "hint": "留空沿用当前会话人格。填写后仅在起草主动消息时使用这段设定，替换会话人格。人格不占 3,000 token 的内容预算，模型仍会按实际输入计费。"
+  },
+  "provider_id": {
+    "description": "起草模型提供商 ID",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "hint": "留空跟随当前会话。"
+  },
+  "review_enabled": {
+    "description": "启用独立复核",
+    "type": "bool",
+    "default": false,
+    "hint": "通过本地检查后额外请求一次模型，只有严格返回 PASS 才放行。"
+  },
+  "review_provider_id": {
+    "description": "复核模型提供商 ID",
+    "type": "string",
+    "_special": "select_provider",
+    "default": "",
+    "hint": "留空复用起草提供商。"
+  },
+  "timeout_seconds": {
+    "description": "单次调用超时（秒）",
+    "type": "int",
+    "default": 60,
+    "hint": "起草、复核、派发分别计时。模型超时或断连最多再试一次。派发不重试。"
+  }
+}
