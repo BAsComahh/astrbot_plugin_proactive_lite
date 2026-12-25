@@ -209,6 +209,187 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
             action, {"peer": digest(self.umo)[:12], **body}
         )
 
+    async def napcat(self):
+        """真实 AstrBot 转换器和 aiocqhttp，WS 边界内存回环，不启动网络服务。"""
+        from unittest.mock import patch
+
+        from aiocqhttp import Event
+        from aiocqhttp.api_impl import ResultStore
+        from astrbot.core.platform.platform import PlatformStatus
+        from astrbot.core.platform.sources.aiocqhttp.aiocqhttp_platform_adapter import (
+            AiocqhttpAdapter,
+        )
+
+        self.umo = "nap:FriendMessage:220002"
+        self.cid = "nap-session"
+        await self.journal.create(umo=self.umo, platform_id="nap", cid=self.cid)
+        self.manager.session_conversations[self.umo] = self.cid
+        adapter = AiocqhttpAdapter(
+            {"id": "nap", "ws_reverse_host": "127.0.0.1", "ws_reverse_port": 0},
+            {},
+            asyncio.Queue(),
+        )
+        adapter.status = PlatformStatus.RUNNING
+        self.context.platform_manager.platform_insts.append(adapter)
+        self.connections = adapter.get_client()._wsr_api_clients
+        self.socket = NS(send=AsyncMock())
+        self.connections["110001"] = self.socket
+        self.ack = self.enterContext(
+            patch.object(
+                ResultStore,
+                "fetch",
+                new=AsyncMock(
+                    return_value={
+                        "status": "ok",
+                        "retcode": 0,
+                        "data": {"message_id": 111},
+                    }
+                ),
+            )
+        )
+
+        async def incoming(text, **extra):
+            payload = {
+                "post_type": "message",
+                "message_type": "private",
+                "sub_type": "friend",
+                "self_id": 110001,
+                "user_id": 220002,
+                "sender": {"user_id": 220002},
+                "message_id": uuid4().int % (2**31),
+                "message": [{"type": "text", "data": {"text": text}}],
+            }
+            payload.update(extra)
+            event = adapter.create_event(await adapter.convert_message(Event(payload)))
+            event.role = "admin"
+            event.is_at_or_wake_command = True
+            return event
+
+        self.event = incoming
+
+    async def test_napcat_followup_restart_and_private_wire(self):
+        import json
+
+        await self.napcat()
+        self.assertIn("已授权", await self.cmd("on"))
+        await self.chat()
+        self.assertEqual(self.row()["stage"], "ready")
+        await self.restart()
+        self.assertEqual(self.row()["onebot_id"], "110001")
+        await self.control("inspect")
+        self.persona.assert_awaited_with(umo=self.umo, platform_name="aiocqhttp")
+        await self.poll()
+        self.socket.send.assert_awaited_once()
+        packet = json.loads(self.socket.send.await_args.args[0])
+        self.assertEqual(packet["action"], "send_private_msg")
+        self.assertEqual(
+            packet["params"],
+            {
+                "self_id": 110001,
+                "user_id": 220002,
+                "message": [{"type": "text", "data": {"text": self.draft}}],
+            },
+        )
+        self.context.send_message.assert_not_called()
+        self.assertEqual(
+            (await self.journal.read(self.cid)).messages[-1],
+            {"role": "assistant", "content": self.draft},
+        )
+        self.assertIn("已撤回", await self.cmd("off"))
+        self.assertFalse(self.row()["authorized"])
+
+    async def test_napcat_nonfriends_ignored(self):
+        from astrbot_plugin_proactive_lite.main import friend
+
+        await self.napcat()
+        for params in (
+            {"message_type": "group", "group_id": 123},
+            {"sub_type": "group"},
+            {"sub_type": "other"},
+            {"sub_type": None},
+            {"self_id": 220002},
+            {"group_id": 123},
+            {"user_id": 123},
+            {"temp_source": 0},
+            {"message_id": None},
+        ):
+            with self.subTest(params=params):
+                e = await self.event("/plite on", **params)
+                self.assertFalse(friend(e))
+                await self.instance.observe(e)
+                self.assertEqual([r async for r in self.instance.plite(e, "on")], [])
+        e = await self.event("/plite on")
+        e.role = "member"
+        self.assertEqual([r async for r in self.instance.plite(e, "on")], [])
+        self.assertIsNone(self.row())
+        await self.cmd("on")
+        await self.chat()
+        original = dict(self.row())
+        e = await self.event("/plite off", sub_type="group")
+        await self.instance.observe(e)
+        self.assertEqual([r async for r in self.instance.plite(e, "off")], [])
+        self.assertEqual(original, dict(self.row()))
+        self.socket.send.assert_not_called()
+
+    async def test_napcat_binding_and_disconnect(self):
+        await self.napcat()
+        await self.cmd("on")
+        await self.chat()
+        original = dict(self.row())
+        self.connections.clear()
+        await self.poll()
+        self.connections["330003"] = NS(send=AsyncMock())
+        e = await self.event("/plite on", self_id=330003)
+        await self.instance.observe(e)
+        [rejection] = [r async for r in self.instance.plite(e, "on")]
+        self.assertIn("其他机器人", rejection.get_plain_text())
+        self.assertEqual(self.row()["ticket"], original["ticket"])
+        await self.poll()
+        self.connections["110001"] = self.socket
+        await self.poll()
+        self.context.llm_generate.assert_not_called()
+        self.connections.pop("330003").send.assert_not_called()
+        await self.poll()
+        self.socket.send.assert_awaited_once()
+
+    async def test_napcat_account_switch_after_draft(self):
+        await self.napcat()
+        await self.cmd("on")
+        await self.chat()
+
+        async def switch(**kwargs):
+            self.connections["330003"] = self.connections.pop("110001")
+            return answer(self.draft)
+
+        self.context.llm_generate.side_effect = switch
+        await self.poll()
+        self.context.llm_generate.assert_awaited_once()
+        self.socket.send.assert_not_called()
+        self.context.send_message.assert_not_called()
+        self.assertEqual(len((await self.journal.read(self.cid)).entries), 2)
+
+    async def test_napcat_unknown_result_no_duplicate(self):
+        await self.napcat()
+        await self.cmd("on")
+        await self.chat()
+        self.ack.return_value = {"status": "ok", "retcode": 0, "data": {}}
+        await self.poll()
+        await self.poll()
+        self.socket.send.assert_awaited_once()
+        self.assertEqual(len((await self.journal.read(self.cid)).entries), 2)
+        self.assertIn("未知", self.row()["reason"])
+
+    async def test_napcat_independent_opening(self):
+        await self.napcat()
+        await self.cmd("on")
+        self.config.update(openers_enabled=True)
+        self.clock = self.next_opening().due
+        self.context.llm_generate.return_value = answer("给你留了一句早安。")
+        await self.poll()
+        self.socket.send.assert_awaited_once()
+        self.assertEqual(self.row()["unanswered"], 1)
+        self.context.send_message.assert_not_called()
+
     async def test_private_diagnostics_and_memory(self):
         import json
 

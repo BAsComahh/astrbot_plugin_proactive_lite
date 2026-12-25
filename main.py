@@ -12,7 +12,6 @@ from weakref import WeakKeyDictionary
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
 from astrbot.api.star import Context, Star, StarTools
-from astrbot.core.platform.agent_wakeup_event import AgentWakeupEvent
 from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.star import star_map
@@ -39,31 +38,16 @@ from .policy import (
     normalized,
     reject,
 )
+from .private_chat import friend, onebot_id, platform_name, resolve, send_onebot
 from .rhythm import choose_topic
 from .state import Store, expired, opportunity, stored_topic
 
 NAME = "astrbot_plugin_proactive_lite"
 
 
-def friend(event):
-    if (
-        isinstance(event, AgentWakeupEvent)
-        or event.get_platform_name() != "qq_official"
-        or not event.is_private_chat()
-        or event.get_group_id()
-    ):
-        return False
-    # 同一适配器的频道私信也是 FriendMessage，但只有 C2C 提供 user_openid。
-    author = getattr(getattr(event.message_obj, "raw_message", None), "author", None)
-    uid = getattr(author, "user_openid", None)
-    return (
-        bool(uid)
-        and not getattr(author, "bot", False)
-        and uid == event.get_sender_id() == event.get_session_id()
-        and uid != event.get_self_id()
-        and bool(getattr(event.message_obj, "message_id", None))
-        and event.unified_msg_origin == f"{event.get_platform_id()}:FriendMessage:{uid}"
-    )
+class PrivateFriend(filter.CustomFilter):
+    def filter(self, event, cfg):
+        return friend(event)
 
 
 class AwakeFriend(filter.CustomFilter):
@@ -79,7 +63,7 @@ class AwakeFriend(filter.CustomFilter):
             umo = event.unified_msg_origin
             try:
                 row = plugin.store.get(umo)
-                if row and row["authorized"]:
+                if plugin.matches_friend(row, event):
                     text = (event.message_obj.message_str or "").strip()
                     cfg = plugin.settings()
                     ticket = plugin.store.observe(
@@ -223,12 +207,24 @@ class ProactiveLite(Star):
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @filter.command("plite")
+    @filter.custom_filter(PrivateFriend)
     async def plite(self, event: AstrMessageEvent, action: str = "status"):
         """主动陪伴清凉版，管理员在 QQ 好友私聊使用 on / off / status / laya。"""
         if self.closed or not event.is_admin():
             return
         if not friend(event):
-            message = "仅支持 QQ 官方适配器的 C2C 好友私聊。"
+            return
+        umo = event.unified_msg_origin
+        account = onebot_id(event)
+        existing = self.store.get(umo)
+        if existing and existing["onebot_id"] != account:
+            message = (
+                "这个适配器 ID 已绑定其他机器人，请为当前账号使用单独的适配器 ID。"
+            )
+        elif (
+            account and action != "off" and resolve(self.context, umo, account) is None
+        ):
+            message = "OneBot 连接无法核实，请确认每个适配器只连接一个机器人账号。"
         elif action == "laya":
             cfg = self.settings()
             if not cfg or not cfg.laya_enabled:
@@ -250,10 +246,11 @@ class ProactiveLite(Star):
         elif action not in ("on", "off", "status"):
             message = "用法 /plite on、/plite off、/plite status、/plite laya"
         else:
-            umo = event.unified_msg_origin
             if action != "status":
                 source = digest(str(event.message_obj.message_id))
-                if self.store.consent(umo, action == "on", source, self.now()):
+                if self.store.consent(
+                    umo, action == "on", source, self.now(), onebot_id=account
+                ):
                     self.cancel(umo)
                     self.last_decision.pop(umo, None)
             message = self.status(umo)
@@ -365,7 +362,7 @@ class ProactiveLite(Star):
             return
         umo = event.unified_msg_origin
         row = self.store.get(umo)
-        if not row or not row["authorized"]:
+        if not self.matches_friend(row, event):
             return
         raw = (event.message_obj.message_str or "").strip()
         text = event.get_message_str().strip()
@@ -558,20 +555,18 @@ class ProactiveLite(Star):
                     if opening:
                         self.schedule(self.evaluate(opening, cfg), umo)
 
-    def adapter_ready(self, umo):
-        platform_id, kind, uid = umo.split(":", 2)
-        adapters = [
-            p
-            for p in self.context.platform_manager.platform_insts
-            if p.meta().id == platform_id
-        ]
+    def matches_friend(self, row, event):
         return (
-            kind == "FriendMessage"
-            and bool(uid)
-            and len(adapters) == 1
-            and adapters[0].meta().name == "qq_official"
-            and getattr(getattr(adapters[0], "status", None), "value", "running")
-            == "running"
+            row is not None
+            and row["authorized"]
+            and row["onebot_id"] == onebot_id(event)
+            and (row["onebot_id"] is None or self.adapter_ready(row["umo"]))
+        )
+
+    def adapter_ready(self, umo):
+        row = self.store.get(umo)
+        return (
+            row is not None and resolve(self.context, umo, row["onebot_id"]) is not None
         )
 
     def check(self, row, cfg, *, allow_idle=False):
@@ -635,7 +630,7 @@ class ProactiveLite(Star):
 
     async def authorized_inputs(self, row, cfg, persona):
         current_persona = await persona_prompt(
-            self.context, row["umo"], "qq_official", cfg.custom_persona
+            self.context, row["umo"], platform_name(row), cfg.custom_persona
         )
         await self.snapshot(row)
         self.check(row, cfg)
@@ -775,7 +770,7 @@ class ProactiveLite(Star):
             else:
                 snap, pairs, topic = await self.followup_inputs(row, cfg)
             persona = await persona_prompt(
-                self.context, umo, "qq_official", cfg.custom_persona
+                self.context, umo, platform_name(row), cfg.custom_persona
             )
             if persona is None:
                 raise Skip("会话人格已禁用或不可用")
@@ -871,7 +866,7 @@ class ProactiveLite(Star):
                 raise Skip("预演通过，未派发或写回")
             if (
                 await persona_prompt(
-                    self.context, umo, "qq_official", cfg.custom_persona
+                    self.context, umo, platform_name(row), cfg.custom_persona
                 )
                 != persona
             ):
@@ -903,7 +898,14 @@ class ProactiveLite(Star):
         unmatched = False
         try:
             async with asyncio.timeout(cfg.timeout_seconds):
-                ok = await self.context.send_message(umo, chain)
+                account = row["onebot_id"]
+                if account is None:
+                    ok = await self.context.send_message(umo, chain)
+                else:
+                    adapter = resolve(self.context, umo, account)
+                    ok = adapter is not None and await send_onebot(
+                        adapter, account, umo.rsplit(":", 1)[1], text
+                    )
             if ok is not True:
                 unmatched = ok is False
                 reason = "平台未匹配，不重发"

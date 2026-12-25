@@ -11,6 +11,7 @@ from .history import current, persona_prompt
 from .memory import recent
 from .openers import opening_request
 from .policy import HISTORY_KEY, build_request, digest, estimate, expression
+from .private_chat import platform_name
 from .state import expired
 
 
@@ -107,7 +108,7 @@ class Controls:
             if not snap:
                 raise Blocked("没有当前会话")
         persona = await persona_prompt(
-            bot.context, umo, "qq_official", cfg.custom_persona
+            bot.context, umo, platform_name(row), cfg.custom_persona
         )
         if persona is None:
             raise Blocked("当前人格不可用")

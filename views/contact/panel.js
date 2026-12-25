@@ -99,7 +99,7 @@ function overview(){
   $("selected").hidden=!r;
   $("empty").hidden=!!r;
   if(!r){
-    $("empty").innerHTML=`<h2>${s.valid?"还没有授权私聊":"设置需要修正"}</h2><p>${s.valid?"管理员在 QQ 官方机器人好友私聊中发送 /plite on 即可授权。":"请检查时区与数值范围，保存后重新查看。"}</p>`;
+    $("empty").innerHTML=`<h2>${s.valid?"还没有授权私聊":"设置需要修正"}</h2><p>${s.valid?"管理员在 QQ 官方或 OneBot v11（NapCat）的好友私聊中发送 /plite on 即可授权。":"请检查时区与数值范围，保存后重新查看。"}</p>`;
   }else{
     const u=r.usage;
     const start=fmt(r.due,"day"),end=fmt(r.end,"day");

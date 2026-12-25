@@ -83,6 +83,9 @@ class Store:
         with self.db:
             # 0.1.x 的待办缺少话题选择依据。升级不补发，原授权和当日用量照常保留。
             columns = {r[1] for r in self.db.execute("PRAGMA table_info(target)")}
+            # 旧版只允许 qq_official。NULL 永远代表官方授权，不自动转换为 OneBot。
+            if "onebot_id" not in columns:
+                self.db.execute("ALTER TABLE target ADD COLUMN onebot_id TEXT")
             if "ticket" not in columns:
                 self.db.execute("ALTER TABLE target ADD COLUMN ticket TEXT")
             if "topic_kind" not in columns:
@@ -226,12 +229,15 @@ class Store:
             == 1
         )
 
-    def consent(self, umo, allow, source, now):
+    def consent(self, umo, allow, source, now, *, onebot_id=None):
         with self.db:
+            old = self.get(umo)
+            if old and old["onebot_id"] != onebot_id:
+                return False
             if not self._remember(umo, "consent", source, now):
                 return False
             self.db.execute(
-                """INSERT INTO target(umo, authorized, reason,idle_since) VALUES(?,?,?,?)
+                """INSERT INTO target(umo, authorized, reason,idle_since,onebot_id) VALUES(?,?,?,?,?)
                 ON CONFLICT(umo) DO UPDATE SET authorized=excluded.authorized,
                 idle_since=excluded.idle_since, waiting_until=NULL,
                 ticket=NULL, stage='done', reason=excluded.reason, pairs='[]',
@@ -242,6 +248,7 @@ class Store:
                     allow,
                     "已授权，等待新聊天" if allow else "已撤回",
                     now if allow else None,
+                    onebot_id,
                 ),
             )
             return True
