@@ -180,3 +180,40 @@ summary{font-size:16px;font-weight:600;cursor:pointer}.sticky{position:sticky;to
  .life summary time{grid-column:1/-1}
  .route{grid-row:3}
 }
+nav{flex-wrap:wrap}
+.prompt-intro{margin:10px 0 16px}
+#promptFlow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}
+#promptFlow button,.shelf button{text-align:left;display:block;width:100%}
+#promptFlow button{padding:12px 15px;border-radius:13px}
+#promptFlow span{display:block;color:var(--accent);font-size:12px}
+#promptFlow strong{display:block;font-size:16px;margin:5px 0 2px}
+#promptFlow small{font-weight:400}
+#promptFlow [aria-pressed=true],.shelf [aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.studio{display:grid;grid-template-columns:218px minmax(0,1fr);gap:15px;align-items:start}
+.shelf{padding:14px;position:sticky;top:78px}
+.shelf input{width:100%;margin-bottom:9px}
+#promptList{max-height:60vh;overflow:auto}
+.shelf button{background:transparent;border:1px solid transparent;margin-bottom:3px;font-weight:500}
+.shelf .custom::after{content:"●";float:right;color:var(--good);font-size:11px}
+#promptTitle{font-size:18px}
+#promptState,#promptTokens{color:var(--good);font-weight:600}
+#promptText{min-height:196px;padding:15px;line-height:1.9;margin-bottom:10px;background:var(--wash)}
+#defaultDetails{padding:10px 14px}
+#defaultDetails summary{font-size:13px}
+#promptOriginal,#previewParts div{white-space:pre-wrap}
+#promptOriginal{margin-top:8px}
+#previewParts>div{display:grid;grid-template-columns:minmax(84px,20%) 1fr;gap:14px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px}
+#previewParts{margin-top:12px}
+#previewParts b{color:var(--muted)}
+#previewParts .included{background:var(--tint);border-left:3px solid var(--accent);border-radius:6px}
+#previewParts mark{color:inherit;background:transparent;text-decoration:underline 2px var(--accent);text-underline-offset:3px}
+@media(max-width:780px){
+ #promptFlow{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #promptFlow small{display:none}
+ #promptFlow button{padding:8px}
+ .studio{grid-template-columns:1fr;gap:0}
+ .shelf{position:static}
+ #promptList{display:flex;gap:5px;overflow:auto}
+ .shelf button{width:auto;white-space:nowrap}
+ #previewParts>div{grid-template-columns:1fr;gap:3px}
+}

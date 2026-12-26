@@ -80,7 +80,7 @@ class Rules(unittest.TestCase):
             ("有点沮丧", "我在", "温和地接住"),
         ):
             request = build_request("", [(user, last)], topic=Topic("share", 0))
-            self.assertIn(want, request["prompt"])
+            self.assertIn(want, request["system_prompt"])
 
     def test_laya_thresholds(self):
         from astrbot_plugin_proactive_lite.local_decision import interpret

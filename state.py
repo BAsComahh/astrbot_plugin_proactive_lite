@@ -12,6 +12,8 @@ from .openers import POOL, fraction, pacing, plan
 from .policy import digest
 from .rhythm import Topic, choose_topic
 
+QUIET_FINISH = "模型选择静默，不计失败"
+
 
 def stored_topic(row):
     return Topic(
@@ -62,6 +64,10 @@ class Store:
                 dry INTEGER, cid TEXT, head INTEGER, leaf TEXT,
                 pairs TEXT DEFAULT '[]', last_send REAL, previous TEXT,
                 delivery TEXT DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS echo_ref (
+                umo TEXT, cid TEXT, scope TEXT, event_id TEXT, sent REAL,
+                PRIMARY KEY (umo, event_id)
             );
             CREATE TABLE IF NOT EXISTS usage (
                 day TEXT, umo TEXT, drafts INTEGER DEFAULT 0,
@@ -162,7 +168,9 @@ class Store:
                  (NEW.ticket IS NOT OLD.ticket OR NEW.stage='done')
             BEGIN
                 UPDATE usage SET failures=failures+1
-                WHERE umo=OLD.umo AND day=OLD.draft_day;
+                WHERE umo=OLD.umo AND day=OLD.draft_day
+                AND NOT (OLD.stage='draft' AND NEW.stage='done'
+                         AND OLD.ticket IS NEW.ticket AND NEW.draft_day IS NULL);
             END;
             CREATE TEMP TRIGGER activity_insert AFTER INSERT ON target BEGIN
                 INSERT INTO activity(at,peer,phase,topic,detail)
@@ -212,6 +220,8 @@ class Store:
 
     def reset_pending(self, settings):
         with self.db:
+            if not settings.echo_history:
+                self.db.execute("DELETE FROM echo_ref")
             self.db.execute(
                 """UPDATE target SET stage='done', reason='总闸关闭或模式改变'
                 WHERE stage IN ('watch','ready','opening','decide','draft','review') AND (dry != ? OR ?=0)""",
@@ -236,6 +246,8 @@ class Store:
                 return False
             if not self._remember(umo, "consent", source, now):
                 return False
+            if not allow:
+                self.db.execute("DELETE FROM echo_ref WHERE umo=?", (umo,))
             self.db.execute(
                 """INSERT INTO target(umo, authorized, reason,idle_since,onebot_id) VALUES(?,?,?,?,?)
                 ON CONFLICT(umo) DO UPDATE SET authorized=excluded.authorized,
@@ -395,6 +407,7 @@ class Store:
             row = self.get(umo)
             if not self.matches(row, ticket, "watch"):
                 return
+            self.db.execute("DELETE FROM echo_ref WHERE umo=? AND cid<>?", (umo, cid))
             pairs = json.loads(row["pairs"]) if row["cid"] == cid else []
             cutoff = now - cfg.topic_hours * 3600
             if any(p[:2] == pair for p in pairs):
@@ -456,6 +469,16 @@ class Store:
             and row["stage"] == stage
         )
 
+    def quiet_finish(self, umo, ticket):
+        # 只释放本次失败记账标记，真实请求和 token 已记入 usage，不能退回。
+        with self.db:
+            self.db.execute(
+                """UPDATE target SET stage='done', reason=?,
+                   draft_day=NULL,hold_review=0
+                   WHERE umo=? AND ticket=? AND stage='draft'""",
+                (QUIET_FINISH, umo, ticket),
+            )
+
     def finish(self, umo, ticket, reason, stage="done", *, expected=None):
         with self.db:
             self.db.execute(
@@ -467,6 +490,7 @@ class Store:
     def ready(self, now, config, active=None):
         with self.db:
             cutoff = (config.local(now).date() - timedelta(days=7)).isoformat()
+            self.db.execute("DELETE FROM echo_ref WHERE sent<=?", (now - 86400,))
             self.db.execute("DELETE FROM usage WHERE day < ?", (cutoff,))
             self.db.execute("DELETE FROM phase_usage WHERE day < ?", (cutoff,))
             # 授权指纹不随聊天窗口滚动过期，避免旧 on 覆盖较新的 off。
@@ -711,7 +735,15 @@ class Store:
             )
             return day
 
-    def delivered(self, original, day, reason, *, unmatched=False):
+    def echo_refs(self, row, scope, cutoff):
+        return self.db.execute(
+            """SELECT event_id,sent FROM echo_ref
+               WHERE umo=? AND cid=? AND scope=? AND sent>?
+               ORDER BY sent DESC, rowid DESC LIMIT 3""",
+            (row["umo"], row["cid"], scope, cutoff),
+        ).fetchall()
+
+    def delivered(self, original, day, reason, *, unmatched=False, written=None):
         umo, ticket = original["umo"], original["ticket"]
         with self.db:
             if unmatched:
@@ -737,6 +769,19 @@ class Store:
                         umo,
                         ticket,
                     ),
+                )
+            # 只有写回成功且授权未被替换时才记引用，不保存文本。
+            if written and not unmatched and self.matches(self.get(umo), ticket, "dispatch"):
+                event_id, scope = written
+                self.db.execute(
+                    "INSERT OR IGNORE INTO echo_ref VALUES (?,?,?,?,?)",
+                    (umo, original["cid"], scope, event_id, self.clock()),
+                )
+                self.db.execute(
+                    """DELETE FROM echo_ref WHERE umo=? AND rowid NOT IN (
+                        SELECT rowid FROM echo_ref WHERE umo=? AND cid=? AND scope=?
+                        ORDER BY sent DESC, rowid DESC LIMIT 3)""",
+                    (umo, umo, original["cid"], scope),
                 )
             self.db.execute("UPDATE target SET delivery=? WHERE umo=?", (reason, umo))
             updated = self.db.execute(

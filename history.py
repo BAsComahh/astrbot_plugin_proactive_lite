@@ -1,6 +1,14 @@
 """与 AstrBot 4.30 原生运行时、v3 事件存储的接缝。"""
 
+from dataclasses import dataclass
+
 from .policy import digest, visible
+
+
+@dataclass(frozen=True)
+class Persona:
+    prompt: str
+    scope: str
 
 
 async def current(manager, umo, cid, history=False):
@@ -130,7 +138,9 @@ def projected_pairs(references, snapshot, cutoff):
 
 async def persona_prompt(context, umo, platform, custom_persona=""):
     if prompt := custom_persona.strip():
-        return f"<persona_instructions>\n{prompt}\n</persona_instructions>"
+        return Persona(
+            f"<persona_instructions>\n{prompt}\n</persona_instructions>", digest("custom:" + prompt)
+        )
     selected, persona, special = await context.persona_manager.resolve_selected_persona(
         umo=umo, platform_name=platform
     )
@@ -140,4 +150,7 @@ async def persona_prompt(context, umo, platform, custom_persona=""):
     prompt = persona.get("prompt", "")
     if not isinstance(prompt, str):
         return None
-    return f"<persona_instructions>\n{prompt}\n</persona_instructions>" if prompt else ""
+    return Persona(
+        f"<persona_instructions>\n{prompt}\n</persona_instructions>" if prompt else "",
+        digest(f"selected:{selected}\0{prompt}"),
+    )
