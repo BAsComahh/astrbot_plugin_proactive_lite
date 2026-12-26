@@ -9,6 +9,7 @@ from astrbot.api.web import request
 from .controls import Controls
 from .openers import POOL, pacing
 from .policy import Settings, digest
+from .prompts import catalog, preview
 from .state import expired, opportunity
 
 SCHEMA = {
@@ -16,7 +17,7 @@ SCHEMA = {
     for k, v in json.loads(
         Path(__file__).with_name("_conf_schema.json").read_text("utf8")
     ).items()
-    if not v.get("invisible")
+    if not v.get("invisible") or k == "prompt_overrides"
 }
 TOPICS = {k: v.name for k, v in POOL.items()} | {
     "share": "普通分享",
@@ -31,6 +32,7 @@ PHASES = {
     "ready": "跟进等待",
     "opening": "开场检查",
     "decide": "本地判断",
+    "echo": "主动历史",
     "laya": "Laya",
     "draft": "起草",
     "review": "复核",
@@ -185,6 +187,7 @@ def lifecycles(logs):
                 "ready",
                 "decide",
                 "laya",
+                "echo",
                 "draft",
                 "review",
                 "dispatch",
@@ -268,6 +271,7 @@ class Panel:
                 ("status", self.status, "GET"),
                 ("config", self.config, "GET"),
                 ("save", self.save, "POST"),
+                ("preview", self.preview, "POST"),
                 ("inspect", self.controls.inspect, "POST"),
                 ("prepare", self.controls.prepare, "POST"),
                 ("probe", self.controls.probe, "POST"),
@@ -393,10 +397,17 @@ class Panel:
             "data": {
                 "values": self.values(),
                 "schema": SCHEMA,
+                "prompts": catalog(),
                 "providers": providers,
                 "revision": self.revision(),
             },
         }
+
+    async def preview(self):
+        try:
+            return {"status": "ok", "data": preview(await request.json())}
+        except (TypeError, ValueError, KeyError):
+            return {"status": "error", "message": "请检查场景与提示词长度，或缩短内容后重新预览"}
 
     async def save(self):
         return self.apply(await request.json())
@@ -425,7 +436,7 @@ class Panel:
             cfg = Settings.read(dict(bot.config) | changes)
             for name in changes:
                 if isinstance(changes[name], str) and len(changes[name]) > (
-                    32000 if name == "custom_persona" else 512
+                    32000 if name in ("custom_persona", "prompt_overrides") else 512
                 ):
                     return fail("设置内容过长，请缩短后保存")
         except (ValueError, TypeError, KeyError, OSError, OverflowError) as exc:

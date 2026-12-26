@@ -382,8 +382,8 @@ function paceState(){
 const groups=[
   ["运行与免打扰","enabled timezone quiet_start quiet_end"],
   ["跟进窗口与未回复冷却","followup_window_minutes topic_hours unanswered_slowdown_start unanswered_max_interval_multiplier unanswered_pause_after"],
-  ["失败与模型调用额度","daily_failures global_daily_calls"],
-  ["人格、风格与记忆","custom_persona style_note memory_enabled"],
+  ["失败与模型调用额度","daily_failures global_daily_calls skip_is_normal"],
+  ["人格、风格与记忆","custom_persona style_note echo_history memory_enabled"],
   ["模型与复核","provider_id laya_enabled laya_quiet_threshold review_enabled review_provider_id timeout_seconds"]
 ];
 function field(key){
@@ -458,6 +458,7 @@ async function loadConfig(){
     $("openingControls").replaceChildren(field("openers_enabled"),field("opener_idle_hours"));
     $("weights").replaceChildren(...topics.map(slider));
     buildPace();
+    initStudio();
     changed();error();
   }catch(e){error("读取设置失败。"+e.message)}
   finally{loading=false;$("settings").inert=false;$("reload").disabled=false}
@@ -483,6 +484,7 @@ $("settings").onsubmit=async e=>{
     beforePreset=null;
     for(const k of Object.keys(values))if(typeof data.values[k]==="string")$("f-"+k).value=data.values[k];
     for(const s of document.querySelectorAll("#weights input[type=range]"))s.dataset.original=s.value;
+    if(page==="prompts")showPrompt();
     changed();$("saveNote").textContent="已保存，已安排复查";error();await refresh();
   }catch(e){error("保存失败。"+e.message)}
   finally{saving=false;actionState();$("save").disabled=!dirty;$("settings").inert=false}
@@ -495,10 +497,11 @@ function go(name){
     b.setAttribute("aria-pressed",active);
     $(b.dataset.page).hidden=!active;
   }
-  const editing=["config","topics"].includes(name);
+  const editing=["config","topics","prompts"].includes(name);
   $("settings").hidden=!editing;
-  $("setTitle").textContent=name==="topics"?"开场话题":"联系设置";
+  $("setTitle").textContent=name==="prompts"?"提示词工作台":name==="topics"?"开场话题":"联系设置";
   if(editing&&!config)loadConfig();
+  else if(name==="prompts")showPrompt();
   if(!editing)refresh();
   window.scrollTo(0,0);
 }
@@ -522,4 +525,101 @@ $("reload").onclick=loadConfig;
 for(const key of ["phase","outcome","who","query"])$(key).oninput=()=>{limit=60;logs()};
 $("more").onclick=()=>{limit+=60;logs()};
 refresh();
-setInterval(()=>{if(!document.hidden&&!["config","topics"].includes(page))refresh()},30000);
+setInterval(()=>{if(!document.hidden&&!["config","topics","prompts"].includes(page))refresh()},30000);
+const stages=[
+  ["续聊","从最近一轮接话","主提示和情境建议按条件组合。时间只作背景，允许直接结束。"],
+  ["独立开场","无近期话题时","按时段和权重选择一个方向，不会读取近期对话或记忆。"],
+  ["开场灵感","每次取一条","每个方向有四种切入点，每位好友每天稳定选一条。"],
+  ["Laya","可选口吻建议","仅在启用本地判断并命中该类别时加入。保持安静时直接跳过。"],
+  ["复核","可选第二次调用","复核仅在开关打开时运行，通用复核同时用于续聊和独立开场。"]
+];
+let promptKey="draft",studioValues={},previewSeq=0,previewTimer;
+function initStudio(){
+  if(!config.prompts)return;
+  const input=$("f-prompt_overrides");
+  input.value=config.values.prompt_overrides;
+  studioValues=JSON.parse(input.value||"{}");
+  if(page==="prompts")showPrompt();
+}
+function listPrompts(){
+  const group=config.prompts[promptKey].group;
+  const filter=$("promptFind").value.trim().toLowerCase();
+  $("promptFlow").replaceChildren(...stages.map(([label,desc],n)=>{
+    const b=document.createElement("button");
+    b.type="button"; b.setAttribute("aria-pressed",String(group===label));
+    const keys=Object.keys(config.prompts).filter(k=>config.prompts[k].group===label);
+    const count=keys.filter(k=>studioValues[k]).length;
+    b.innerHTML='<span>0'+(n+1)+'</span><strong>'+label+'</strong><small>'+desc+'</small>';
+    if(count)b.querySelector("span").textContent+=" · "+count+" 项自定义";
+    b.onclick=()=>{$("promptFind").value="";promptKey=keys[0];showPrompt()};
+    return b;
+  }));
+  const buttons=[];
+  for(const [key,s] of Object.entries(config.prompts)){
+    if(filter?![s.group,s.title,s.default,studioValues[key]].join(" ").toLowerCase().includes(filter):s.group!==group)continue;
+    const b=document.createElement("button");
+    b.type="button";b.textContent=s.title;
+    b.setAttribute("aria-pressed",String(key===promptKey));
+    if(studioValues[key])b.className="custom";
+    b.onclick=()=>{promptKey=key;showPrompt()};
+    buttons.push(b);
+  }
+  $("promptList").replaceChildren(...(buttons.length?buttons:["没有匹配的提示词"]));
+}
+function showPrompt(){
+  if(!config?.prompts)return;
+  const spec=config.prompts[promptKey];
+  $("promptTitle").textContent=spec.title;
+  $("promptHint").textContent=stages.find(s=>s[0]===spec.group)[2];
+  $("promptOriginal").textContent=spec.default;
+  $("promptText").value=studioValues[promptKey]??spec.default;
+  $("promptText").maxLength=spec.limit;
+  $("defaultDetails").open=false;
+  updateStudio();
+}
+function updateStudio(){
+  const key=promptKey,spec=config.prompts[key],raw=$("f-prompt_overrides").value;
+  const saved=JSON.parse(config.values.prompt_overrides||"{}");
+  listPrompts();
+  $("promptState").textContent=studioValues[key]!==saved[key]?"未保存":studioValues[key]?"已自定义":"使用内置";
+  $("promptCount").textContent=$("promptText").value.length+" / "+spec.limit+" 字符";
+  $("promptUndo").disabled=studioValues[key]===saved[key];
+  $("promptReset").disabled=!studioValues[key];
+  $("allDefaults").disabled=Object.keys(studioValues).length===0;
+  clearTimeout(previewTimer);
+  const seq=++previewSeq;
+  $("promptTokens").textContent="组装中…";
+  $("previewParts").replaceChildren();
+  previewTimer=setTimeout(async()=>{
+    try{
+      const result=await api("preview",{key,raw,style:$("f-style_note").value});
+      if(seq!==previewSeq)return;
+      $("promptTokens").textContent="约 "+result.estimate+" / 3,000 tokens";
+      const parts=[["系统提示",result.system],...Object.entries(result.parts)];
+      for(const [title,value] of parts){
+        const block=document.createElement("div"),label=document.createElement("b"),text=document.createElement("div");
+        label.textContent=title;
+        text.textContent=typeof value==="string"?value:JSON.stringify(value,null,2);
+        if(text.textContent.includes(studioValues[key]||spec.default))block.className="included";
+        block.append(label,text);$("previewParts").append(block);
+      }
+    }catch(e){if(seq===previewSeq)$("promptTokens").textContent=e.message}
+  },280);
+}
+function stagePrompt(value){
+  const key=promptKey;
+  if(!value?.trim()||value===config.prompts[key].default)delete studioValues[key];
+  else studioValues[key]=value;
+  $("f-prompt_overrides").value=Object.keys(studioValues).length?JSON.stringify(studioValues):"";
+  changed();
+}
+$("promptText").oninput=e=>{stagePrompt(e.target.value);updateStudio()};
+$("promptText").onblur=()=>{if(!$("promptText").value.trim())$("promptText").value=config.prompts[promptKey].default};
+$("promptFind").oninput=listPrompts;
+$("promptFind").onkeydown=e=>{if(e.key==="Enter")e.preventDefault()};
+$("promptReset").onclick=()=>{stagePrompt(null);showPrompt()};
+$("promptUndo").onclick=()=>{stagePrompt(JSON.parse(config.values.prompt_overrides||"{}")[promptKey]);showPrompt()};
+$("allDefaults").onclick=()=>{
+  if(!confirm("将所有提示词恢复到内置版本？保存后生效。人格和表达偏好保持不变。"))return;
+  studioValues={};stagePrompt(null);showPrompt();
+};

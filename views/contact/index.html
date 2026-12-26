@@ -14,7 +14,7 @@
 <div class="brand"><svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="14" fill="currentColor"/><path d="M10 21a12 11 0 1 1 6 10l-6 2 2-6a11 11 0 0 1-2-6Z" fill="white"/><path d="M22 14v8l5 3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg><div><h1>主动联系</h1><small>主动陪伴清凉版</small></div></div>
 <div class="row"><span id="stamp"></span><button id="refresh">刷新</button></div>
 </header>
-<nav aria-label="主动联系"><button data-page="home" aria-pressed="true">运行概览</button><button data-page="logs">决策日志</button><button data-page="topics">开场话题</button><button data-page="config">联系设置</button></nav>
+<nav aria-label="主动联系"><button data-page="home" aria-pressed="true">运行概览</button><button data-page="logs">决策日志</button><button data-page="topics">开场话题</button><button data-page="prompts">提示词</button><button data-page="config">联系设置</button></nav>
 <p id="error" role="alert" hidden></p>
 <p id="statusError" role="alert" hidden></p>
 <section id="home">
@@ -57,7 +57,7 @@
 <div class="row between wrap"><div class="switcher" role="group" aria-label="日志视图"><button id="byEvent" aria-pressed="true">事件</button><button id="byStep" aria-pressed="false">详细</button></div><div class="row wrap">
 <select id="who" aria-label="筛选私聊"></select>
 <select id="outcome" aria-label="筛选结果"><option value="">全部结果</option><option>已派发</option><option>未发出</option><option>已跳过</option><option>等待中</option><option>处理中</option><option>结果未知</option><option>写回异常</option></select>
-<select hidden id="phase" aria-label="筛选阶段"><option value="">全部阶段</option><option value="plan|ready|opening|watch">联系时机</option><option value="decide|laya|draft|review|retry">判断与起草</option><option value="dispatch|result">派发</option><option value="done|error">结束与异常</option><option value="system|consent">运行与授权</option></select>
+<select hidden id="phase" aria-label="筛选阶段"><option value="">全部阶段</option><option value="plan|ready|opening|watch">联系时机</option><option value="decide|laya|echo|draft|review|retry">判断与起草</option><option value="dispatch|result">派发</option><option value="done|error">结束与异常</option><option value="system|consent">运行与授权</option></select>
 <input id="query" type="search" placeholder="搜索原因或话题" aria-label="搜索日志"></div></div>
 <p id="lognote"></p><article id="events"></article><button id="more" hidden>显示更多</button>
 </section>
@@ -91,6 +91,35 @@
 <div id="weights"></div>
 <small id="topicSummary"></small>
 </article></section>
+<section id="prompts" hidden>
+<input id="f-prompt_overrides" type="hidden">
+<div class="row between wrap prompt-intro"><small>全局生效 · 编辑后先预览，点击保存才会用于主动消息。</small>
+  <button type="button" class="link" id="allDefaults">全部恢复默认</button>
+</div>
+<div id="promptFlow" role="group" aria-label="生成流程"></div>
+<div class="studio">
+  <article class="shelf">
+    <input type="search" id="promptFind" placeholder="查找提示词…" aria-label="查找提示词">
+    <div id="promptList"></div>
+  </article>
+  <article class="editor">
+    <div class="row between wrap"><h3 id="promptTitle"></h3><small id="promptState"></small></div>
+    <p id="promptHint"></p>
+    <textarea id="promptText" aria-labelledby="promptTitle" spellcheck="false"></textarea>
+    <div class="row between wrap"><small id="promptCount"></small>
+      <div class="row wrap"><button type="button" id="promptUndo">撤销本项更改</button>
+      <button type="button" id="promptReset">恢复本项默认</button></div>
+    </div>
+    <details id="defaultDetails"><summary>对照内置原文</summary><div id="promptOriginal"></div></details>
+    <div class="rule">
+      <div class="row between wrap"><h3>请求预览</h3><small id="promptTokens" aria-live="polite"></small></div>
+      <small>虚构示例 · 包含当前表达偏好，不含人格、记忆或真实聊天。不调用模型，不发送消息。</small>
+      <div id="previewParts"></div>
+    </div>
+  </article>
+</div>
+<small class="prompt-intro">授权、冷却、内容检查与输出格式由插件保留。人格和表达偏好可在「联系设置」中调整。</small>
+</section>
 </form>
 </main>
 </body></html>

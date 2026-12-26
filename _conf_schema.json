@@ -184,7 +184,7 @@
     "type": "int",
     "description": "每日失败上限 · 每个私聊",
     "default": 2,
-    "hint": "起草后没能发出，记一次失败。跳过、复核拒绝或明确没有匹配平台也算。到上限当天暂停，0 表示停用。"
+    "hint": "起草后没能发出，记一次失败。默认跳过也算，可另设。复核拒绝或明确没有匹配平台也算。到上限当天暂停，0 表示停用。"
   },
   "daily_sends": {
     "description": "每日联系上限 · 每个私聊",
@@ -210,11 +210,30 @@
     "default": 85,
     "hint": "50–100。达到阈值后安静，等下一次正常聊天。明确拒绝、忙碌和免打扰规则独立生效。"
   },
+  "prompt_overrides": {
+    "description": "主动提示词自定义内容",
+    "type": "text",
+    "default": "",
+    "invisible": true,
+    "hint": "请在主动联系面板的提示词页编辑。"
+  },
   "style_note": {
     "description": "主动表达偏好（可选）",
     "type": "text",
     "default": "",
     "hint": "最多 300 字，例如「偶尔分享个小发现，少问我在干嘛」。仅供主动起草参考，占用内容预算。"
+  },
+  "echo_history": {
+    "description": "Echo · 识别已发过的主动消息",
+    "type": "bool",
+    "default": true,
+    "hint": "只在跟进时，给起草和已启用的复核提供同一会话、同一主动人格最近最多 3 条已写回的主动消息，共 240 字。短确认已答完时可在本地收尾。关闭后不再读取或新增引用。"
+  },
+  "skip_is_normal": {
+    "description": "起草模型选择静默不计失败",
+    "type": "bool",
+    "default": false,
+    "hint": "开启后，起草返回 SKIP 仍计模型调用和用量，仅免扣本次失败次数。复核拒绝、格式拦截与请求错误仍计失败。可能增加全天调用次数。"
   },
   "memory_enabled": {
     "description": "读取 LivingMemory（可选）",

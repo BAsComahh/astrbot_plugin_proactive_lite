@@ -7,6 +7,7 @@ import time
 
 from astrbot.api.web import request
 
+from .echo import Echo, project_echo
 from .history import current, persona_prompt
 from .memory import recent
 from .openers import opening_request
@@ -107,11 +108,12 @@ class Controls:
             snap = await current(mgr, umo, cid) if cid else None
             if not snap:
                 raise Blocked("没有当前会话")
-        persona = await persona_prompt(
+        identity = await persona_prompt(
             bot.context, umo, platform_name(row), cfg.custom_persona
         )
-        if persona is None:
+        if identity is None:
             raise Blocked("当前人格不可用")
+        persona = identity.prompt
         if not live:
             when = cfg.local(bot.now())
             if follow:
@@ -124,9 +126,17 @@ class Controls:
                         and bot.settings() == cfg
                     )
 
-                memories, status = await recent(
-                    bot.context, bot.directory, umo, cfg, authorized
-                )
+                echo = Echo()
+                if cfg.echo_history:
+                    echo = project_echo(
+                        bot.store, row, snap, identity.scope, topic, pairs, bot.now(), cfg.topic_hours
+                    )
+                if echo.closed:
+                    memories, status = (), "本地收尾，不读取"
+                else:
+                    memories, status = await recent(
+                        bot.context, bot.directory, umo, cfg, authorized
+                    )
                 minutes = max(0, int((bot.now() - row["completed"]) // 60))
                 draft = build_request(
                     persona,
@@ -135,9 +145,13 @@ class Controls:
                     minutes=minutes,
                     timing=f"{when:%H:%M}，上轮结束于{minutes}分钟前",
                     style=cfg.style_note,
+                    prompts=cfg.prompts(),
                     memories=memories,
+                    recent=echo.recent,
                 )
                 flow = expression(topic, minutes)
+                if cfg.echo_history:
+                    flow = echo.label if echo.closed else f"{flow} · {echo.label}"
             else:
                 status, flow = "独立开场不读取记忆", "另起话题"
                 draft = opening_request(
@@ -147,6 +161,7 @@ class Controls:
                     seed=umo,
                     unanswered=row["unanswered"],
                     style=cfg.style_note,
+                    prompts=cfg.prompts(),
                 )
             if not draft:
                 raise Blocked("可用对话不足或超出起草预算")
@@ -160,7 +175,7 @@ class Controls:
                 "message": "按当前候选估算，未运行 Laya 或生成模型",
                 "pairs": len(used),
                 "chars": sum(len(u) + len(a) for u, a in used),
-                "estimate": estimate(instructions, draft["prompt"]),
+                "estimate": 0 if follow and echo.closed else estimate(instructions, draft["prompt"]),
                 "persona_chars": len(persona),
                 "memory": status,
                 "flow": flow,
@@ -189,7 +204,7 @@ class Controls:
             row["idle_since"],
             cid,
             snap.revision,
-            digest(persona),
+            identity.scope,
         )
         now = time.monotonic()
         if action == "prepare":

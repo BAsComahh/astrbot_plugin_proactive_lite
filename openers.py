@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .policy import REVIEW, digest, estimate
+from .policy import REVIEW_RULES, REVIEW_TEXT, digest, estimate
 
 
 @dataclass(frozen=True)
@@ -207,41 +207,44 @@ ANGLES = {
 }
 
 
-def angle(kind, local, seed):
-    """每个私聊每天一个切口，同一方向隔天也能换个说法。不向模型传标识。"""
-    choices = ANGLES[kind]
-    return choices[
-        (local.toordinal() + int(digest(seed + kind)[:8], 16)) % len(choices)
-    ]
+OPENING = (
+    "给好友发一条随手想到的私聊。保留人格的口吻、称呼和分寸。先说具体有意思的那一点，"
+    "不要客服腔、报时、查岗或只问在不在。灵感只作参考，别把写作要求复述出来。"
+)
+OPEN_RULES = (
+    "\n没有提供任何历史。不要假装知道对方近况、日程、天气或以前的谈话，不虚构亲身经历。"
+    "不催回复、不施压，最多一个问题。只输出一条不超过120字的纯文本，不合适就只输出 SKIP。"
+)
+OPEN_REVIEW = "这是无聊天历史的新开场。方向应吻合，灵感可自由发挥。不能暗示共同经历或猜测对方近况。"
+UNANSWERED = "只留一句不需要回答的分享，不提上次、等待或对方有没有回复，别提问。"
+
+
+def angle_index(kind, local, seed):
+    return (local.toordinal() + int(digest(seed + kind)[:8], 16)) % len(ANGLES[kind])
 
 
 def opening_request(
-    persona, kind, local, draft=None, *, seed="", unanswered=0, style=""
+    persona, kind, local, draft=None, *, seed="", unanswered=0, style="", prompts=None,
+    preview_index=None,
 ):
     direction = POOL[kind]
+    custom = prompts or {}
+    index = angle_index(kind, local, seed) if preview_index is None else preview_index
     instructions = (
-        (
-            "给好友发一条随手想到的私聊。保留人格的口吻、称呼和分寸。先说具体有意思的那一点，"
-            "不要客服腔、报时、查岗或只问在不在。灵感只作参考，别把写作要求复述出来。"
-            "没有提供任何历史。不要假装知道对方近况、日程、天气或以前的谈话，不虚构亲身经历。"
-            "不催回复、不施压，最多一个问题。只输出一条不超过120字的纯文本，不合适就只输出 SKIP。"
-        )
+        custom.get("opening", OPENING) + OPEN_RULES
         if draft is None
-        else REVIEW
-        + "这是无聊天历史的新开场。方向应吻合，灵感可自由发挥。不能暗示共同经历或猜测对方近况。"
+        else custom.get("review", REVIEW_TEXT) + "\n" + custom.get("open_review", OPEN_REVIEW) + REVIEW_RULES
     )
     data = {
         "开场方向": direction.name,
-        "要求": direction.instruction,
-        "灵感": angle(kind, local, seed),
+        "要求": custom.get("direction." + kind, direction.instruction),
+        "灵感": custom.get(f"angle.{kind}.{index}", ANGLES[kind][index]),
         "当地时间": local.strftime("%H:%M"),
     }
     if style and draft is None:
         data["口吻偏好（不改变话题和边界）"] = style[:300]
     if unanswered:
-        data["分寸"] = (
-            "只留一句不需要回答的分享，不提上次、等待或对方有没有回复，别提问。"
-        )
+        data["分寸"] = custom.get("unanswered", UNANSWERED)
     if kind == "greeting":
         data["时段"] = "早晨" if local.hour < 12 else "晚上"
     if kind == "meal":

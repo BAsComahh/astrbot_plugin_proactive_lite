@@ -16,7 +16,9 @@ from astrbot.core.star.filter.command import CommandFilter
 from astrbot.core.star.filter.command_group import CommandGroupFilter
 from astrbot.core.star.star import star_map
 
+from .echo import Echo, project_echo
 from .history import (
+    Persona,
     confirmed,
     current,
     foreground_start,
@@ -66,6 +68,8 @@ class AwakeFriend(filter.CustomFilter):
                 if plugin.matches_friend(row, event):
                     text = (event.message_obj.message_str or "").strip()
                     cfg = plugin.settings()
+                    if cfg and cfg.enabled and transparent_command(event, text):
+                        return False
                     ticket = plugin.store.observe(
                         umo,
                         digest(str(event.message_obj.message_id)),
@@ -83,6 +87,28 @@ class AwakeFriend(filter.CustomFilter):
         return False
 
 
+# 只穿透已知的查询和上下文维护命令。维护写入后，snapshot 会拦截旧版本。
+# 不把所有斜杠文本都当查询，避免重置、切换人格或停用操作被误忽略。
+_MAINTENANCE = frozenset({
+    "ctx", "tokens", "上下文", "上下文用量", "pruner", "工具精简",
+    "compact", "compress", "stats", "sid", "help",
+})
+
+
+def transparent_command(event, raw):
+    if not raw or event.get_extra("provider_request") or not allows_new_opening(raw):
+        return False
+    prefix = event.get_extra("_consumed_wake_prefix") or ""
+    original = raw.removeprefix(prefix).strip()
+    if not original or len(original.splitlines()) != 1:
+        return False
+    # 唤醒符可能已经从 message_str 中去掉；裸词仅在命中命令过滤器时放行。
+    if not (raw.startswith(("/", "／", "!")) or command(event, original)):
+        return False
+    name = original.split(maxsplit=1)[0].lstrip("/／!").casefold()
+    return name in _MAINTENANCE
+
+
 def command(event, text):
     return (
         text.startswith(("/", "／", "!"))
@@ -98,7 +124,7 @@ def command(event, text):
 @dataclass
 class Attempt:
     # 起草和复核共用一次补救。草稿只保留在当前任务中，重启不重放。
-    persona: str
+    persona: Persona
     memories: tuple = ()
     grant_hash: str = ""
     retried: bool = False
@@ -371,6 +397,9 @@ class ProactiveLite(Star):
         prefix = event.get_extra("_consumed_wake_prefix") or ""
         original = raw.removeprefix(prefix).strip()
         cfg = self.settings()
+        if cfg and cfg.enabled and transparent_command(event, raw):
+            # 不覆盖原 ticket，不更新空闲时间、未回复计数，也不取消正在运行的任务。
+            return
         is_command = bool(command(event, original))
         boundary = not allows_new_opening(raw)
         if not cfg or not cfg.enabled:
@@ -774,6 +803,14 @@ class ProactiveLite(Star):
             )
             if persona is None:
                 raise Skip("会话人格已禁用或不可用")
+            echo = Echo()
+            if not opening and cfg.echo_history:
+                echo = project_echo(
+                    self.store, row, snap, persona.scope, topic, pairs, self.now(), cfg.topic_hours
+                )
+                if echo.closed:
+                    raise Skip(echo.label)
+                self.store.log("echo", echo.label, umo, topic.kind, ticket=ticket)
             provider = (
                 cfg.provider_id or await self.context.get_current_chat_provider_id(umo)
             )
@@ -796,18 +833,19 @@ class ProactiveLite(Star):
                 if decision == "quiet":
                     self.store.pause_openers(umo, ticket)
                     raise Skip("Laya 建议保持安静，本次未起草")
-                advice = ADVICE.get(decision, "")
+                advice = cfg.prompts().get("laya." + decision, ADVICE.get(decision, ""))
             now = self.now()
             memories = ()
             grant_hash = ""
             if opening:
                 request = opening_request(
-                    persona,
+                    persona.prompt,
                     row["topic_kind"],
                     cfg.local(now),
                     seed=umo,
                     unanswered=row["unanswered"],
                     style=cfg.style_note,
+                    prompts=cfg.prompts(),
                 )
             else:
                 minutes = max(0, int((now - row["completed"]) // 60))
@@ -817,12 +855,14 @@ class ProactiveLite(Star):
                     grant_hash = digest(binding(self.context, self.directory, umo)[0])
                 memories = await self.memory_inputs(row, cfg, persona)
                 request = build_request(
-                    persona,
+                    persona.prompt,
                     pairs,
+                    recent=echo.recent,
                     timing=timing,
                     topic=topic,
                     advice=advice,
                     style=cfg.style_note,
+                    prompts=cfg.prompts(),
                     minutes=minutes,
                     memories=memories,
                 )
@@ -830,7 +870,10 @@ class ProactiveLite(Star):
             text = await self.generate(row, cfg, provider, request, "draft", attempt)
             if text is None:
                 return
-            if reason := reject(text, pairs, row["previous"]):
+            if text == "SKIP" and cfg.skip_is_normal:
+                self.store.quiet_finish(umo, ticket)
+                return
+            if reason := reject(text, pairs, row["previous"], recent=echo.recent):
                 raise Skip(reason)
             if cfg.review_enabled:
                 # 复核只看起草时已选出的材料，不向另一个提供商扩大发送范围。
@@ -842,11 +885,13 @@ class ProactiveLite(Star):
                         text,
                         seed=umo,
                         unanswered=row["unanswered"],
+                        prompts=cfg.prompts(),
                     )
                 else:
                     seen = json.loads(request["prompt"])[HISTORY_KEY]
                     review = build_request(
-                        "", seen[::-1], text, timing=timing, topic=topic, advice=advice
+                        "", seen[::-1], text, timing=timing, topic=topic, advice=advice,
+                        recent=echo.recent, prompts=cfg.prompts(),
                     )
                 verdict = await self.generate(
                     row,
@@ -896,6 +941,7 @@ class ProactiveLite(Star):
             return
         reason = "派发结果未知，不重发"
         unmatched = False
+        written = None
         try:
             async with asyncio.timeout(cfg.timeout_seconds):
                 account = row["onebot_id"]
@@ -926,8 +972,10 @@ class ProactiveLite(Star):
             await writer.append_message(
                 {"role": "assistant", "content": text}, event_id=event_id
             )
+            if cfg.echo_history:
+                written = (event_id, attempt.persona.scope)
             reason = "平台调用已返回，已写回，送达未确认"
         except Exception:  # noqa: BLE001 - 平台与存储异常可能含消息正文
             self.logger.warning(reason)
         finally:
-            self.store.delivered(row, day, reason, unmatched=unmatched)
+            self.store.delivered(row, day, reason, unmatched=unmatched, written=written)
