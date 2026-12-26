@@ -126,7 +126,7 @@ class TestOpeners(unittest.TestCase):
                 req = opening_request(
                     "人格", kind, local, seed="private-umo", unanswered=1
                 )
-                self.assertIn("别提问", req["prompt"])
+                self.assertIn("别提问", req["system_prompt"])
                 self.assertNotIn("private-umo", str(req))
                 self.assertEqual(
                     req,
@@ -134,7 +134,7 @@ class TestOpeners(unittest.TestCase):
                         "人格", kind, local, seed="private-umo", unanswered=1
                     ),
                 )
-                prompts.add(req["prompt"])
+                prompts.add(req["system_prompt"])
             self.assertEqual(len(prompts), 4)
 
     def test_pacing_cap_and_start(self):

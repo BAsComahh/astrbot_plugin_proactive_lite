@@ -12,6 +12,8 @@ from .openers import POOL, fraction, pacing, plan
 from .policy import digest
 from .rhythm import Topic, choose_topic
 
+QUIET_FINISH = "模型选择静默，不计失败"
+
 
 def stored_topic(row):
     return Topic(
@@ -471,10 +473,10 @@ class Store:
         # 只释放本次失败记账标记，真实请求和 token 已记入 usage，不能退回。
         with self.db:
             self.db.execute(
-                """UPDATE target SET stage='done', reason='模型选择静默，不计失败',
+                """UPDATE target SET stage='done', reason=?,
                    draft_day=NULL,hold_review=0
                    WHERE umo=? AND ticket=? AND stage='draft'""",
-                (umo, ticket),
+                (QUIET_FINISH, umo, ticket),
             )
 
     def finish(self, umo, ticket, reason, stage="done", *, expected=None):

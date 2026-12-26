@@ -120,6 +120,15 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         event.is_at_or_wake_command = True
         return event
 
+    async def matched_command(self, raw, name=None):
+        from astrbot.core.star.filter.command import CommandFilter
+
+        event = await self.event(raw)
+        token = raw.split()[0].lstrip("/")
+        cmd = CommandFilter(name or token, alias={token})
+        event.set_extra("activated_handlers", [NS(event_filters=[cmd])])
+        return event
+
     async def cmd(self, action):
         event = await self.event("/plite " + action)
         await self.instance.observe(event)
@@ -421,9 +430,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.context.llm_generate.side_effect = [answer(self.draft), answer("PASS")]
         await self.poll()
         reader.assert_awaited_with(grant=grant, origin=self.umo, limit=10)
-        a, b = [
-            call.kwargs["prompt"] for call in self.context.llm_generate.await_args_list
-        ]
+        a, b = [str(call.kwargs) for call in self.context.llm_generate.await_args_list]
         for text in ("喜欢烘焙", "冷笑话", "顺势接话"):
             self.assertIn(text, a)
             self.assertNotIn(text, b)
@@ -631,7 +638,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         await self.poll()
         self.context.send_message.assert_awaited_once()
         self.context.service.require.assert_not_called()
-        self.assertIn("讲点笑话", self.context.llm_generate.await_args.kwargs["prompt"])
+        self.assertIn("讲点笑话", self.context.llm_generate.await_args.kwargs["system_prompt"])
 
     async def test_memory_denied_falls_back_and_no_echo(self):
         import json
@@ -652,7 +659,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("hidden-grant", str(result))
         self.assertIn("授权无效", result["data"]["memory"])
         await self.poll()
-        prompt = self.context.llm_generate.await_args.kwargs["prompt"]
+        prompt = self.context.llm_generate.await_args.kwargs["system_prompt"]
         self.assertIn("顺势接话", prompt)
         self.assertNotIn("情绪回味", prompt)
         self.context.send_message.assert_awaited_once()
@@ -1141,7 +1148,9 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.assertIn("起草样例", a["system_prompt"])
         self.assertIn("审核样例", b["system_prompt"])
         self.assertNotIn("起草样例", b["system_prompt"])
-        self.assertIn("轻轻带过", a["prompt"])
+        for req in (a, b):
+            self.assertIn("轻轻带过", req["system_prompt"])
+            self.assertNotIn("轻轻带过", req["prompt"])
         self.assertNotIn("起草样例", str(panel.snapshot()))
         self.assertEqual(panel.apply({"revision": panel.revision(),
                          "values": {"prompt_overrides": ""}})["status"], "ok")
@@ -1192,9 +1201,68 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.context.llm_generate.assert_awaited_once()
         self.assertNotIn("收音机", self.context.llm_generate.await_args.kwargs["prompt"])
         self.assertIn("不计失败", self.row()["reason"])
+        self.assertEqual(self.instance.panel.snapshot()["events"][0]["status"], "已跳过")
         usage = self.instance.panel.snapshot()["usage"][0]
         self.assertEqual((usage["calls"], usage["failures"], usage["sends"]), (2, 0, 1))
         self.context.send_message.assert_awaited_once()
+
+    async def near_echo_deadline(self):
+        await self.first_echo()
+        sent = self.instance.store.db.execute("SELECT sent FROM echo_ref").fetchone()[0]
+        self.config.update(topic_hours=2)
+        self.clock = sent + 7200 - 901 - 5
+        await self.chat(raw="我下午要上台了", reply="好呀！")
+
+    async def test_echo_expiry_before_review(self):
+        await self.near_echo_deadline()
+        self.config.update(review_enabled=True, review_provider_id="other")
+
+        async def draft(**kwargs):
+            self.clock += 5
+            return answer("上台别忘了带你的小水杯")
+
+        self.context.llm_generate.side_effect = draft
+        await self.poll()
+        self.context.llm_generate.assert_awaited_once()
+        self.assertIn("收音机", self.context.llm_generate.await_args.kwargs["prompt"])
+        self.assertIn("主动历史已过期", self.row()["reason"])
+        self.assertEqual(self.context.send_message.await_count, 1)
+
+    async def test_echo_expiry_before_retry(self):
+        await self.near_echo_deadline()
+        self.instance.retry_delay = 120
+        self.context.llm_generate.side_effect = TimeoutError()
+        await asyncio.wait_for(self.poll(), timeout=5)
+        self.context.llm_generate.assert_awaited_once()
+        self.assertIn("主动历史已过期", self.row()["reason"])
+        self.assertEqual(self.context.send_message.await_count, 1)
+
+    async def test_echo_expiry_before_dispatch(self):
+        await self.near_echo_deadline()
+
+        async def draft(**kwargs):
+            self.clock += 10
+            return answer("上台别忘了带你的小水杯")
+
+        self.context.llm_generate.side_effect = draft
+        await self.poll()
+        self.assertIn("主动历史已过期", self.row()["reason"])
+        self.assertEqual(self.context.send_message.await_count, 1)
+
+    async def test_echo_opt_out_during_writeback(self):
+        await self.chat()
+        create = self.manager.create_event_writer
+
+        async def toggle(*args, **kwargs):
+            writer = await create(*args, **kwargs)
+            self.config["echo_history"] = False
+            self.instance.store.reset_pending(self.instance.settings())
+            return writer
+
+        self.manager.create_event_writer = toggle
+        await self.poll()
+        self.assertIn("已写回", self.row()["reason"])
+        self.assertEqual(self.instance.store.db.execute("SELECT count(*) FROM echo_ref").fetchone()[0], 0)
 
     async def test_echo_new_turn_and_review(self):
         import json
@@ -1280,7 +1348,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.instance.laya.decide.assert_awaited_once_with("我正在等面试结果", 85)
         self.assertEqual(self.context.llm_generate.await_count, 2)
         for call in self.context.llm_generate.await_args_list:
-            self.assertIn("先接住感受", call.kwargs["prompt"])
+            self.assertIn("先接住感受", call.kwargs["system_prompt"])
         self.assertIn("预演通过", self.row()["reason"])
         self.context.send_message.assert_not_called()
 
@@ -1360,7 +1428,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.context.llm_generate.assert_awaited_once()
         prompt = self.context.llm_generate.await_args.kwargs["prompt"]
         self.assertIn("倒数第1轮", prompt)
-        self.assertIn("不索要后续", prompt)
+        self.assertIn("不索要后续", self.context.llm_generate.await_args.kwargs["system_prompt"])
         self.assertNotIn("还要等两个小时", prompt)
         self.config.update(idle_minutes=50)
         await self.chat(raw="再等十分钟")
@@ -1731,7 +1799,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         pending = dict(self.row())
         for text in ("/ctx", "/compact 5", "/pruner", "/pruner 应用", "/tokens 趋势", "/stats"):
             self.clock += 30
-            await self.instance.observe(await self.event(text))
+            await self.instance.observe(await self.matched_command(text))
             self.assertEqual(dict(self.row()), pending)
         await self.instance.observe(await self.event("/reset"))
         self.assertEqual(self.row()["stage"], "done")
@@ -1742,26 +1810,21 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
             await self.instance.observe(await self.event(text))
             self.assertIsNone(self.next_opening())
         await self.chat(raw="接着聊点烘焙")
-        await self.instance.observe(await self.event("/ctx"))
+        await self.instance.observe(await self.matched_command("/ctx"))
         self.assertEqual(self.row()["stage"], "ready")
         self.assertIsNotNone(self.row()["idle_since"])
         self.context.llm_generate.assert_not_called()
 
     async def test_query_preserves_original_share(self):
-        from unittest.mock import patch
-        from astrbot_plugin_proactive_lite.main import AwakeFriend, star_map
-
         self.config["share_delay_minutes"] = 30
         await self.chat(raw="今天新买了个烤箱")
         before = dict(self.row())
-        event = await self.event("/ctx")
+        event = await self.matched_command("/ctx")
         event.set_extra("_consumed_wake_prefix", "/")
         await self.instance.observe(event)
-        await self.instance.observe(await self.event("/pruner"))
-        event = await self.event("/工具精简")
-        event.is_at_or_wake_command = False
-        with patch.object(star_map[self.plugin.__module__], "star_cls", self.instance):
-            self.assertFalse(AwakeFriend().filter(event, {}))
+        await self.instance.observe(await self.matched_command("/pruner"))
+        await self.instance.observe(await self.matched_command("/工具精简", "pruner"))
+        await self.instance.observe(await self.matched_command("tokens 趋势", "ctx"))
         self.assertEqual(before, dict(self.row()))
         await self.poll()
         self.context.llm_generate.assert_not_called()
@@ -1773,9 +1836,30 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("pruner", prompt)
         self.assertNotIn("ctx", prompt)
 
+    async def test_unmatched_commands_cancel_candidate(self):
+        from unittest.mock import patch
+        from astrbot_plugin_proactive_lite.main import AwakeFriend, star_map
+
+        for raw in ("!help me with my homework", "/ctx", "/pruner"):
+            await self.chat()
+            await self.instance.observe(await self.event(raw))
+            self.assertEqual(self.row()["stage"], "done", raw)
+        await self.chat()
+        await self.instance.observe(await self.matched_command("/ctx", "reset"))
+        self.assertEqual(self.row()["stage"], "done")
+        await self.chat()
+        event = await self.event("/工具精简")
+        event.is_at_or_wake_command = False
+        with patch.object(star_map[self.plugin.__module__], "star_cls", self.instance):
+            self.assertFalse(AwakeFriend().filter(event, {}))
+        self.assertEqual(self.row()["stage"], "done")
+        await self.poll()
+        self.context.llm_generate.assert_not_awaited()
+        self.context.send_message.assert_not_awaited()
+
     async def test_pruner_revision_change_blocks_old_candidate(self):
         await self.chat()
-        await self.instance.observe(await self.event("/pruner 应用"))
+        await self.instance.observe(await self.matched_command("/pruner 应用"))
         self.assertEqual(self.row()["stage"], "ready")
         writer = await self.manager.create_event_writer(self.cid, link_display=False)
         await writer.append_message({"role": "assistant", "content": "上下文已变更"})
@@ -1787,7 +1871,7 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
     async def test_commands_that_must_cancel(self):
         for raw in ("/new", "/switch 2", "/persona other", "/stop", "/ctx 别打扰我"):
             await self.chat(raw="今天收到了礼物")
-            await self.instance.observe(await self.event(raw))
+            await self.instance.observe(await self.matched_command(raw))
             self.assertEqual(self.row()["stage"], "done", raw)
         self.context.llm_generate.assert_not_called()
 

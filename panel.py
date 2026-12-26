@@ -10,7 +10,7 @@ from .controls import Controls
 from .openers import POOL, pacing
 from .policy import Settings, digest
 from .prompts import catalog, preview
-from .state import expired, opportunity
+from .state import QUIET_FINISH, expired, opportunity
 
 SCHEMA = {
     k: v
@@ -231,6 +231,8 @@ def lifecycles(logs):
                 status = "已派发"
             else:
                 status = "写回异常"
+        elif phase == "done" and reason == QUIET_FINISH:
+            status = "已跳过"
         elif phase == "done":
             status = (
                 "结果未知"

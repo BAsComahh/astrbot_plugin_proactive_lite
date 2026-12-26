@@ -206,6 +206,7 @@ nav{flex-wrap:wrap}
 #previewParts{margin-top:12px}
 #previewParts b{color:var(--muted)}
 #previewParts .included{background:var(--tint);border-left:3px solid var(--accent);border-radius:6px}
+#previewParts mark{color:inherit;background:transparent;text-decoration:underline 2px var(--accent);text-underline-offset:3px}
 @media(max-width:780px){
  #promptFlow{grid-template-columns:repeat(3,minmax(0,1fr))}
  #promptFlow small{display:none}

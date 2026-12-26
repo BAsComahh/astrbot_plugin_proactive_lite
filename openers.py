@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .policy import REVIEW_RULES, REVIEW_TEXT, digest, estimate
+from .policy import REVIEW_RULES, REVIEW_TEXT, digest, estimate, instructions_for
 
 
 @dataclass(frozen=True)
@@ -230,27 +230,26 @@ def opening_request(
     direction = POOL[kind]
     custom = prompts or {}
     index = angle_index(kind, local, seed) if preview_index is None else preview_index
-    instructions = (
-        custom.get("opening", OPENING) + OPEN_RULES
-        if draft is None
-        else custom.get("review", REVIEW_TEXT) + "\n" + custom.get("open_review", OPEN_REVIEW) + REVIEW_RULES
-    )
-    data = {
+    guidance = {
         "开场方向": direction.name,
         "要求": custom.get("direction." + kind, direction.instruction),
         "灵感": custom.get(f"angle.{kind}.{index}", ANGLES[kind][index]),
-        "当地时间": local.strftime("%H:%M"),
     }
     if style and draft is None:
-        data["口吻偏好（不改变话题和边界）"] = style[:300]
+        guidance["口吻偏好（不改变话题和边界）"] = style[:300]
     if unanswered:
-        data["分寸"] = custom.get("unanswered", UNANSWERED)
+        guidance["分寸"] = custom.get("unanswered", UNANSWERED)
+    data = {"当地时间": local.strftime("%H:%M")}
     if kind == "greeting":
         data["时段"] = "早晨" if local.hour < 12 else "晚上"
     if kind == "meal":
         data["时段"] = "午饭前后" if local.hour < 15 else "晚饭前后"
     if draft is not None:
         data["草稿"] = draft
+        guidance["开场复核"] = custom.get("open_review", OPEN_REVIEW)
+        instructions = instructions_for(custom.get("review", REVIEW_TEXT), guidance, REVIEW_RULES)
+    else:
+        instructions = instructions_for(custom.get("opening", OPENING), guidance, OPEN_RULES)
     prompt = json.dumps(data, ensure_ascii=False)
     if estimate(instructions, prompt) > 3000:
         return None

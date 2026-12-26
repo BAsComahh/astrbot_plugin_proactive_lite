@@ -11,6 +11,7 @@ from .policy import BUSY, SENSITIVE, normalized, visible
 class Echo:
     recent: tuple = ()
     closed: bool = False
+    expires_at: float | None = None
 
     @property
     def label(self):
@@ -20,7 +21,8 @@ class Echo:
 
 
 def project_echo(store, row, snap, scope, topic, pairs, now, hours):
-    refs = store.echo_refs(row, scope, now - min(24, hours) * 3600)
+    ttl = min(24, hours) * 3600
+    refs = store.echo_refs(row, scope, now - ttl)
     if not refs:
         return Echo()
     entries = snap.entries
@@ -31,6 +33,7 @@ def project_echo(store, row, snap, scope, topic, pairs, now, hours):
     recent = []
     left = 240
     adjacent = False
+    expires_at = None
     for ref in refs:
         i = index.get(ref["event_id"])
         if i is None or i >= latest_user or ref["sent"] > now:
@@ -44,6 +47,8 @@ def project_echo(store, row, snap, scope, topic, pairs, now, hours):
         if len(text) > left:
             break
         adjacent = adjacent or i + 1 == latest_user
+        # 查询按时间倒序。已放进请求的最老一条决定整份材料的有效期。
+        expires_at = ref["sent"] + ttl
         recent.append({
             "内容": text,
             "距今分钟": int((now - ref["sent"]) // 60),
@@ -60,4 +65,4 @@ def project_echo(store, row, snap, scope, topic, pairs, now, hours):
         and re.fullmatch(r"(?:真的|是|这样|对|有|这么|原来这样)(?:吗|嘛|啊|呀|哦|诶)", normalized(user))
         and not re.search(r"[?？]", reply)
     )
-    return Echo(tuple(recent), closed)
+    return Echo(tuple(recent), closed, expires_at)

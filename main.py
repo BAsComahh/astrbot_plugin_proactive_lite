@@ -102,11 +102,20 @@ def transparent_command(event, raw):
     original = raw.removeprefix(prefix).strip()
     if not original or len(original.splitlines()) != 1:
         return False
-    # 唤醒符可能已经从 message_str 中去掉；裸词仅在命中命令过滤器时放行。
-    if not (raw.startswith(("/", "／", "!")) or command(event, original)):
-        return False
+    # 仅凭标点不能认定宿主处理了命令；未唤醒或插件未安装时仍取消旧候选。
     name = original.split(maxsplit=1)[0].lstrip("/／!").casefold()
-    return name in _MAINTENANCE
+    if name not in _MAINTENANCE:
+        return False
+    matched = [
+        f for h in event.get_extra("activated_handlers", [])
+        for f in h.event_filters if isinstance(f, (CommandFilter, CommandGroupFilter))
+    ]
+    return bool(matched) and all(
+        isinstance(f, CommandFilter)
+        and f.command_name.lstrip("/／!").casefold() in _MAINTENANCE
+        and any(n.lstrip("/／!").casefold() == name for n in f.get_complete_command_names())
+        for f in matched
+    )
 
 
 def command(event, text):
@@ -128,6 +137,11 @@ class Attempt:
     memories: tuple = ()
     grant_hash: str = ""
     retried: bool = False
+    echo_expires_at: float | None = None
+
+    def check_echo(self, now):
+        if self.echo_expires_at is not None and now >= self.echo_expires_at:
+            raise Skip("主动历史已过期，放下本次候选")
 
 
 class Skip(Exception):
@@ -702,7 +716,9 @@ class ProactiveLite(Star):
             await self.authorized_inputs(row, cfg, attempt.persona)
             cfg = self.check(row, cfg)
             self.check_grant(umo, attempt)
-            day = self.store.claim(umo, ticket, cfg, self.now(), action, retry=retry)
+            now = self.now()
+            attempt.check_echo(now)
+            day = self.store.claim(umo, ticket, cfg, now, action, retry=retry)
             if not day:
                 return None
             try:
@@ -717,6 +733,7 @@ class ProactiveLite(Star):
                 )
                 now = self.now()
                 cfg = self.check(row, cfg)
+                attempt.check_echo(now + self.retry_delay)
                 if (
                     attempt.retried
                     or now + self.retry_delay >= opportunity(row, cfg)[1]
@@ -866,7 +883,7 @@ class ProactiveLite(Star):
                     minutes=minutes,
                     memories=memories,
                 )
-            attempt = Attempt(persona, memories, grant_hash)
+            attempt = Attempt(persona, memories, grant_hash, echo_expires_at=echo.expires_at)
             text = await self.generate(row, cfg, provider, request, "draft", attempt)
             if text is None:
                 return
@@ -934,8 +951,10 @@ class ProactiveLite(Star):
         await self.snapshot(row)
         cfg = self.check(row, cfg)
         self.check_grant(umo, attempt)
+        now = self.now()
+        attempt.check_echo(now)
         day = self.store.claim(
-            umo, ticket, cfg, self.now(), "dispatch", digest(normalized(text))
+            umo, ticket, cfg, now, "dispatch", digest(normalized(text))
         )
         if not day:
             return
@@ -972,7 +991,9 @@ class ProactiveLite(Star):
             await writer.append_message(
                 {"role": "assistant", "content": text}, event_id=event_id
             )
-            if cfg.echo_history:
+            # 写回期间可能已在面板关闭 Echo，不能用旧配置重新插入刚清掉的引用。
+            live = self.settings()
+            if cfg.echo_history and live and live.enabled and live.echo_history:
                 written = (event_id, attempt.persona.scope)
             reason = "平台调用已返回，已写回，送达未确认"
         except Exception:  # noqa: BLE001 - 平台与存储异常可能含消息正文

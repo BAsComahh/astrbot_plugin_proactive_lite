@@ -66,6 +66,7 @@ class EchoReplay(unittest.TestCase):
             self.sent(str(i), str(i) + "树" * 89, 9000 + i)
         ctx = self.replay()
         self.assertEqual(len(ctx.recent), 2)
+        self.assertEqual(ctx.expires_at, 9002 + 12 * 3600)
         self.assertTrue(ctx.recent[0]["内容"].startswith("3"))
         req = build_request("", [("早啊", "早")], topic=self.topic, recent=ctx.recent,
                             memories=("茶" * 300,), style="人" * 300)

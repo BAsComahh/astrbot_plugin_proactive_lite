@@ -599,8 +599,15 @@ function updateStudio(){
       for(const [title,value] of parts){
         const block=document.createElement("div"),label=document.createElement("b"),text=document.createElement("div");
         label.textContent=title;
-        text.textContent=typeof value==="string"?value:JSON.stringify(value,null,2);
-        if(text.textContent.includes(studioValues[key]||spec.default))block.className="included";
+        const content=typeof value==="string"?value:JSON.stringify(value,null,2);
+        const selected=studioValues[key]||spec.default;
+        const at=title==="系统提示"?content.indexOf(selected):-1;
+        if(at>=0){
+          const mark=document.createElement("mark");
+          mark.textContent=selected;
+          text.append(content.slice(0,at),mark,content.slice(at+selected.length));
+          block.className="included";
+        }else text.textContent=content;
         block.append(label,text);$("previewParts").append(block);
       }
     }catch(e){if(seq===previewSeq)$("promptTokens").textContent=e.message}
