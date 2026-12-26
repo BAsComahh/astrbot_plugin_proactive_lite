@@ -6,7 +6,15 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .policy import REVIEW_RULES, REVIEW_TEXT, digest, estimate, instructions_for
+from .policy import (
+    DRAFT_OUTPUT,
+    REVIEW_RULES,
+    REVIEW_TEXT,
+    add_style,
+    digest,
+    estimate,
+    instructions_for,
+)
 
 
 @dataclass(frozen=True)
@@ -209,11 +217,12 @@ ANGLES = {
 
 OPENING = (
     "给好友发一条随手想到的私聊。保留人格的口吻、称呼和分寸。先说具体有意思的那一点，"
-    "不要客服腔、报时、查岗或只问在不在。灵感只作参考，别把写作要求复述出来。"
+    "灵感只作参考，挑一个自己感兴趣的角度，直接说出想法。别报时、查岗或复述写作要求。"
 )
 OPEN_RULES = (
     "\n没有提供任何历史。不要假装知道对方近况、日程、天气或以前的谈话，不虚构亲身经历。"
-    "不催回复、不施压，最多一个问题。只输出一条不超过120字的纯文本，不合适就只输出 SKIP。"
+    "用日常、安全的话题开口。灵感不贴合时，在同一方向换个切入点。"
+    "不催回复、不施压，最多一个问题。" + DRAFT_OUTPUT
 )
 OPEN_REVIEW = "这是无聊天历史的新开场。方向应吻合，灵感可自由发挥。不能暗示共同经历或猜测对方近况。"
 UNANSWERED = "只留一句不需要回答的分享，不提上次、等待或对方有没有回复，别提问。"
@@ -235,8 +244,8 @@ def opening_request(
         "要求": custom.get("direction." + kind, direction.instruction),
         "灵感": custom.get(f"angle.{kind}.{index}", ANGLES[kind][index]),
     }
-    if style and draft is None:
-        guidance["口吻偏好（不改变话题和边界）"] = style[:300]
+    if draft is None:
+        add_style(guidance, style)
     if unanswered:
         guidance["分寸"] = custom.get("unanswered", UNANSWERED)
     data = {"当地时间": local.strftime("%H:%M")}

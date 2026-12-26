@@ -732,6 +732,32 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
         self.context.send_message.assert_not_called()
         self.assertEqual(self.instance.panel.snapshot()["usage"][0]["failures"], 1)
 
+    async def test_no_contact_draft_obeys_failure_accounting(self):
+        from astrbot_plugin_proactive_lite.policy import NO_CONTACT
+
+        # chat() 只推进 15 分钟，普通分享默认等待 45 分钟。
+        self.config.update(daily_failures=3, review_enabled=True, share_delay_minutes=10)
+        self.context.llm_generate.return_value = answer(NO_CONTACT)
+        for quiet, expected_calls in [(False, 1), (True, 2)]:
+            self.config["skip_is_normal"] = quiet
+            await self.chat(raw=f"今天种了第{expected_calls}棵树", reply="长得真快")
+            await self.poll()
+            self.assertEqual(self.context.llm_generate.await_count, expected_calls)
+            self.context.send_message.assert_not_awaited()
+            self.assertIn("不计失败" if quiet else "不宜打扰", self.row()["reason"])
+            usage = self.instance.panel.snapshot()["usage"][0]
+            self.assertEqual((usage["calls"], usage["failures"], usage["sends"]),
+                             (expected_calls, 1, 0))
+
+    async def test_review_reject_is_final(self):
+        self.config.update(review_enabled=True)
+        self.context.llm_generate.side_effect = [answer(self.draft), answer("REJECT")]
+        await self.chat()
+        await self.poll()
+        self.assertEqual(self.context.llm_generate.await_count, 2)
+        self.assertIn("复核未通过", self.row()["reason"])
+        self.context.send_message.assert_not_awaited()
+
     async def test_failed_draft_is_local_and_limited(self):
         self.config.update(daily_sends=3, daily_failures=1)
         self.context.llm_generate.return_value = answer("SKIP")
