@@ -37,6 +37,7 @@ from .policy import (
     allows_new_opening,
     build_request,
     digest,
+    is_quiet,
     normalized,
     reject,
 )
@@ -887,7 +888,7 @@ class ProactiveLite(Star):
             text = await self.generate(row, cfg, provider, request, "draft", attempt)
             if text is None:
                 return
-            if text == "SKIP" and cfg.skip_is_normal:
+            if is_quiet(text) and cfg.skip_is_normal:
                 self.store.quiet_finish(umo, ticket)
                 return
             if reason := reject(text, pairs, row["previous"], recent=echo.recent):

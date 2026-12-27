@@ -2,7 +2,7 @@ name: astrbot_plugin_proactive_lite
 display_name: 主动陪伴清凉版
 short_desc: 能接住刚才的话，也会在安静的日子里主动问声好
 desc: 支持 QQ 官方和 OneBot v11（NapCat），仅在管理员授权的好友私聊中跟进近期话题或独立开场。Echo 会参考最近主动说过的话，减少重复追问。可在提示词工作台调整口吻、开场灵感和复核规则。连续未回逐步降频、到限暂停，支持免打扰、用量统计和事件回顾。
-version: "0.9.1"
+version: "0.9.2-beta.1"
 author: BAsComahh
 repo: https://github.com/BAsComahh/astrbot_plugin_proactive_lite
 support_platforms: [qq_official, aiocqhttp]
