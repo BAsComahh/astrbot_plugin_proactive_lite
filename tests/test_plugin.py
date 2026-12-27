@@ -749,6 +749,16 @@ class TestPlugin(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((usage["calls"], usage["failures"], usage["sends"]),
                              (expected_calls, 1, 0))
 
+    async def test_malformed_quiet_signal_cannot_reach_chat(self):
+        self.config.update(skip_is_normal=True, review_enabled=False)
+        self.context.llm_generate.return_value = answer("［勿扰］")
+        await self.chat()
+        await self.poll()
+        self.context.llm_generate.assert_awaited_once()
+        self.context.send_message.assert_not_awaited()
+        self.assertIn("格式", self.row()["reason"])
+        self.assertEqual(self.instance.panel.snapshot()["usage"][0]["failures"], 1)
+
     async def test_review_reject_is_final(self):
         self.config.update(review_enabled=True)
         self.context.llm_generate.side_effect = [answer(self.draft), answer("REJECT")]

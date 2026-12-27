@@ -56,10 +56,16 @@ class Prompts(unittest.TestCase):
         for marker, reason in ((NO_CONTACT, "模型判断当前不宜打扰"), ("SKIP", "模型选择跳过")):
             self.assertTrue(is_quiet(marker))
             self.assertEqual(reject(marker, [], None), reason)
-        for invalid in ("PASS", "REJECT", "SKIP。", NO_CONTACT+"等等", "【勿扰】", "勿扰"):
-            self.assertFalse(is_quiet(invalid))
-            self.assertTrue(reject(invalid, [], None))
-        self.assertFalse(reject("原来这就是面包的隐藏技能。", [], None))
+        for invalid in (
+            "PASS", "REJECT", "SKIP。", NO_CONTACT + "等等", "【勿扰】", "勿扰",
+            "勿扰。", "［勿扰］", "【 勿扰 】对方在忙", "“REJECT”", "REJECT对方在忙",
+            "（勿扰）先别聊", "ＰＡＳＳ：符合要求",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(is_quiet(invalid))
+                self.assertTrue(reject(invalid, [], None))
+        for text in ("原来这就是面包的隐藏技能。", "我刚开了勿扰模式。", "Passage 是段落的意思。"):
+            self.assertFalse(reject(text, [], None))
 
     def test_overlapping_hints_survive_draft_and_review(self):
         from astrbot_plugin_proactive_lite.policy import build_request

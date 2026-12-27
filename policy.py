@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -193,6 +194,12 @@ _PRESSURE = re.compile(
 
 
 NO_CONTACT = "[勿扰]"
+# 只在拦截时折叠全角符号。变体仍计作格式失败，只有完整信号能免扣失败次数。
+_CONTROL_OUTPUT = re.compile(
+    r"SKIP|^[\W_]*(?:PASS|REJECT)(?![a-z0-9])|"
+    r"[\[【(]\s*勿扰\s*[\]】)]|^[\W_]*勿扰(?:[\W_]|$)",
+    re.IGNORECASE,
+)
 
 
 def is_quiet(text):
@@ -209,8 +216,9 @@ def reject(text, pairs, previous, *, recent=()):
         not 2 <= len(text) <= 120
         or len(text.splitlines()) != 1
         or not normalized(text)
+        or _CONTROL_OUTPUT.search(unicodedata.normalize("NFKC", text))
         or re.search(
-            r"SKIP|^(?:PASS|REJECT)\b|【勿扰】|^勿扰$|https?://|www\.|[<>{}\[\]\x00-\x1f@]|^[/#]|"
+            r"https?://|www\.|[<>{}\[\]\x00-\x1f@]|^[/#]|"
             r"^(?:assistant|user|系统|助手|用户)\s*[:：]|[?？].*[?？]",
             text,
             re.IGNORECASE,
